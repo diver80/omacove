@@ -1,37 +1,37 @@
-# OmaMac
+# OmaCove
 
 Desktop widgets for macOS – Übersicht-style JSX files that run a shell command and render HTML/CSS on your desktop, on a dashboard and in the menu bar – built by an AI from a single sentence, plus a keyboard launcher for apps and windows. Inspired by Omarchy and [Übersicht](https://tracesof.net/uebersicht/), written natively in Go with [`mygo`](https://github.com/egoist/mygo).
 
-The name is short for **Omarchy on the Mac**: [Omarchy](https://omarchy.org) is DHH's opinionated Arch Linux + Hyprland setup, whose keyboard-first launcher and status bar inspired OmaMac. OmaMac is an independent project, not affiliated with Omarchy, and brings that idea to macOS without replacing the macOS desktop.
+The name is short for **Omarchy on the Mac**: [Omarchy](https://omarchy.org) is DHH's opinionated Arch Linux + Hyprland setup, whose keyboard-first launcher and status bar inspired OmaCove. OmaCove is an independent project, not affiliated with Omarchy, and brings that idea to macOS without replacing the macOS desktop.
 
 The interface is available in English and German: it follows the macOS language, and Settings → General → Language switches it.
 
 ## Features
 
-- **Widgets are JSX files:** Every widget is one `<id>.jsx` file in the widget folder, in Übersicht's format: `command` (a shell command or a function using `run()`), `refreshFrequency`, `render(state, dispatch)`, `className` (with `css`), `updateState`, `init`. OmaMac adds `meta` (title, icon, tile size), `menubar` (the text in the menu bar) and `status` (ok/warn/crit). React hooks work (Preact). Save the file and OmaMac reloads it at once – on the desktop, the dashboard and in the popover.
+- **Widgets are JSX files:** Every widget is one `<id>.jsx` file in the widget folder, in Übersicht's format: `command` (a shell command or a function using `run()`), `refreshFrequency`, `render(state, dispatch)`, `className` (with `css`), `updateState`, `init`. OmaCove adds `meta` (title, icon, tile size), `menubar` (the text in the menu bar) and `status` (ok/warn/crit). React hooks work (Preact). Save the file and OmaCove reloads it at once – on the desktop, the dashboard and in the popover.
 - **Sidebar:** Move the pointer to the right edge of the main display and a strip of icons fades in – one per widget, with its menu bar text under it and a dot when it warns. Click one and the widget opens next to the strip, looking as it does on the desktop; click elsewhere and it goes. The strip can also stay visible or come only with its shortcut (`⌃⌥W`).
 - **On the desktop, the dashboard and in the menu bar:** Widgets sit on the desktop, below your windows, on every Space; hold ⌥ to drag one into place. The dashboard shows them as tiles, and a widget can also show its own text in the menu bar with a popover. Four labelled switches per widget: Side, Desktop, Menu, Dash.
 - **Themes:** Widgets use CSS variables (`var(--bg)`, `var(--fg)`, `var(--accent)`, `var(--red)` …) and follow the theme chosen in Settings (Tokyo Night, Catppuccin, Gruvbox, Nord, Everforest, Kanagawa, Rosé Pine …; on Omarchy the current Omarchy theme).
-- **Create and change widgets with a sentence:** "+ New widget" describes a widget in one sentence; the AI (Gemini via Antigravity login or API key, or Claude) writes it, OmaMac compiles it, runs its command once and renders it, and gives the AI a round to fix what failed. Changes work the same way. Attach screenshots or mockups (button, drag & drop or ⌘V).
+- **Create and change widgets with a sentence:** "+ New widget" describes a widget in one sentence; the AI (Gemini via Antigravity login or API key, or Claude) writes it, OmaCove compiles it, runs its command once and renders it, and gives the AI a round to fix what failed. Changes work the same way. Attach screenshots or mockups (button, drag & drop or ⌘V).
 - **No AI at runtime:** Afterwards, widgets run locally with their own command – no AI calls, no tokens.
-- **Launcher (`⌥ Space`):** One search field for apps, widgets and window layouts; driven with ↑↓ and ↵. As in [Omalauncher](https://github.com/SimonSchubert/omalauncher), a name opens what it names and a sentence goes to an agent: OmaMac's own AI, or a coding agent (Claude Code, Codex, Gemini CLI, Antigravity, opencode) that works in the widget folder and shows its steps in OmaMac. Optionally the launcher's bar floats on the desktop.
-- **Coding agents write widgets too:** In the widget folder, `AGENTS.md` explains the widget format and lists the variables by name. `omamac check <id>.jsx` compiles a widget, runs its command once and renders it, with secret values shown as `$NAME`. Code written outside OmaMac runs only after you allow it – or right away, like Übersicht, with Settings → Widgets → "Run changed widgets without asking".
-- **Gallery and sharing:** Add ready-made widgets (system, clock, weather, battery, focus timer) with one click. Share widgets as a `.omamac` file or via the clipboard, without secrets; a pasted `.jsx` imports too.
+- **Launcher (`⌥ Space`):** One search field for apps, widgets and window layouts; driven with ↑↓ and ↵. As in [Omalauncher](https://github.com/SimonSchubert/omalauncher), a name opens what it names and a sentence goes to an agent: OmaCove's own AI, or a coding agent (Claude Code, Codex, Gemini CLI, Antigravity, opencode) that works in the widget folder and shows its steps in OmaCove. Optionally the launcher's bar floats on the desktop.
+- **Coding agents write widgets too:** In the widget folder, `AGENTS.md` explains the widget format and lists the variables by name. `omacove check <id>.jsx` compiles a widget, runs its command once and renders it, with secret values shown as `$NAME`. Code written outside OmaCove runs only after you allow it – or right away, like Übersicht, with Settings → Widgets → "Run changed widgets without asking".
+- **Gallery and sharing:** Add ready-made widgets (system, clock, weather, battery, focus timer) with one click. Share widgets as an `.omacove` file or via the clipboard, without secrets; a pasted `.jsx` imports too.
 - **Upgrading from 1.x:** The JSON panels are converted to JSX widgets on the first start; the originals are kept in `.omamac/migrated/` in the widget folder.
 - **Vault (macOS Keychain):** Widgets receive search terms and tokens as `$VARIABLE`; the AI only ever sees the name. The Jira Quick-Access instances add `$JIRA_<NAME>_URL`, `_EMAIL` and `_API_TOKEN` automatically.
 - **Built-in modules:** Jira Quick-Access (JQL counters, board, ticket viewer; imports the instances from `~/.jira-quick-access/config.json`) and Atlassian Status.
   Two more work on the same Jira instances: **Jira Activity**, the activity stream of all sites like the Data Center gadget (your tickets or everything, optionally per project), and **Jira Week**, a Kanban board with a column per day that pages week by week, by last change, resolution or due date. Built-in modules keep their settings in the module (which instances, JQL or projects per instance) and can be duplicated, e.g. one week board per customer; the Jira instances themselves are managed under Settings.
 - **Agent limits:** A built-in module shows how much of your Claude Code plan's 5-hour session and week is used, as `/usage` does, with the time until each resets and a mark where an even pace would be. It reads Claude Code's login from the keychain and sends it only to Anthropic. With Antigravity installed it also shows Antigravity's quota per group of models and your AI credits, asked from `agy` itself.
-- **Log:** `~/Library/Logs/OmaMac/omamac.log` records failed widget commands and page errors, AI calls, Jira errors and agent starts, with vault values and tokens masked. Each widget lists its last runs, and a failing command turns it red.
+- **Log:** `~/Library/Logs/OmaCove/omacove.log` records failed widget commands and page errors, AI calls, Jira errors and agent starts, with vault values and tokens masked. Each widget lists its last runs, and a failing command turns it red.
 - **Automatic updates** from the GitHub releases.
 
-![Dashboard](docs/omamac-screenshots/16-dashboard.png)
+![Dashboard](docs/omacove-screenshots/16-dashboard.png)
 
-![Panels](docs/omamac-screenshots/01-panels.png)
+![Panels](docs/omacove-screenshots/01-panels.png)
 
-![Launcher](docs/omamac-screenshots/05-schnellstart.png)
+![Launcher](docs/omacove-screenshots/05-schnellstart.png)
 
-![Agent limits](docs/omamac-screenshots/18-agenten-limits.png)
+![Agent limits](docs/omacove-screenshots/18-agenten-limits.png)
 
 ## Installation
 
@@ -39,22 +39,22 @@ The interface is available in English and German: it follows the macOS language,
 brew install --cask diver80/tap/omamac
 ```
 
-OmaMac then keeps itself up to date (signed updates from the [GitHub releases](https://github.com/diver80/omamac/releases)).
+OmaCove then keeps itself up to date (signed updates from the [GitHub releases](https://github.com/diver80/omamac/releases)).
 
 ### Linux (Omarchy)
 
-OmaMac runs on Linux too, made for [Omarchy](https://omarchy.org) (Hyprland and Waybar):
+OmaCove runs on Linux too, made for [Omarchy](https://omarchy.org) (Hyprland and Waybar):
 
 ```bash
 curl -fsSL https://github.com/diver80/omamac/releases/latest/download/install.sh | sh   # ~/.local/omamac.app and the omamac command
 ```
 
-Waybar's tray shows an item's icon but not its text, so OmaMac's menu bar items become Waybar modules instead. OmaMac adds them to the Waybar configuration as it starts (backed up first; Settings › Waybar or `omamac waybar uninstall` takes them out again, `omamac waybar install` puts them back):
+Waybar's tray shows an item's icon but not its text, so OmaCove's menu bar items become Waybar modules instead. OmaCove adds them to the Waybar configuration as it starts (backed up first; Settings › Waybar or `omamac waybar uninstall` takes them out again, `omamac waybar install` puts them back):
 - A module shows its item's text, such as "🤖 5% · 67%".
 - Clicking a module opens the panel's popover. `⌘` opens the launcher, and a right-click opens the main window.
 - The modules follow the panels you put in the menu bar, up to six; while a module runs, that panel has no tray icon.
 
-`omamac open` opens the launcher from a key, for example `bindd = SUPER ALT, O, OmaMac, exec, omamac open` in `~/.config/hypr/bindings.conf`.
+`omamac open` opens the launcher from a key, for example `bindd = SUPER ALT, O, OmaCove, exec, omamac open` in `~/.config/hypr/bindings.conf`.
 
 On Linux:
 - Scripts run in zsh if it is installed, else in bash.
@@ -67,14 +67,14 @@ On Linux:
 
 ```bash
 go test ./...
-OMAMAC_SCREENSHOTS=1 go test ./internal/omamac -run TestGenerateScreenshots   # refresh the screenshots in docs/
-go run ./cmd/omamac                                   # development run (no auto-update)
-go tool mygo build -platform darwin/universal         # OmaMac.app + DMG in build.noindex/darwin-universal/ (.noindex: kept out of Spotlight/Launchpad)
+OMACOVE_SCREENSHOTS=1 go test ./internal/omacove -run TestGenerateScreenshots   # refresh the screenshots in docs/
+go run ./cmd/omacove                                   # development run (no auto-update)
+go tool mygo build -platform darwin/universal         # OmaCove.app + DMG in build.noindex/darwin-universal/ (.noindex: kept out of Spotlight/Launchpad)
 ./scripts/build.sh                                    # local builds for macOS, Linux and Windows (amd64 + arm64) in build.noindex/<os>-<arch>/
 ./scripts/build.sh mac linux                          # only some platforms; -t runs the tests first, -o sets the output folder, -h explains
 ```
 
-`build.sh` publishes nothing. MyGo needs no cgo, so the Linux and Windows apps cross-compile on the Mac. They get a .deb, a .tar.gz with `install.sh` and a PKGBUILD, or an `OmaMac.exe` (plus an installer when NSIS is installed: `brew install makensis`). Linux is covered above; on Windows, what relies on AppleScript or the macOS terminals does not work yet.
+`build.sh` publishes nothing. MyGo needs no cgo, so the Linux and Windows apps cross-compile on the Mac. They get a .deb, a .tar.gz with `install.sh` and a PKGBUILD, or an `OmaCove.exe` (plus an installer when NSIS is installed: `brew install makensis`). Linux is covered above; on Windows, what relies on AppleScript or the macOS terminals does not work yet.
 
 ## Release
 

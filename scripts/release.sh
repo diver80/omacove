@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds OmaMac (macOS Universal, Linux amd64/arm64), publishes the signed release on
+# Builds OmaCove (macOS Universal, Linux amd64/arm64), publishes the signed release on
 # GitHub (diver80/omamac, read by the in-app auto-updater and install.sh) and updates the
 # Homebrew cask in diver80/homebrew-tap.
 #
@@ -52,34 +52,36 @@ cask "omamac" do
   sha256 "${SHA}"
 
   url "https://github.com/${REPO}/releases/download/v#{version}/omamac-#{version}.dmg"
-  name "OmaMac"
+  name "OmaCove"
   desc "Menu bar status panels, Jira Quick-Access and Atlassian status for macOS"
   homepage "https://github.com/${REPO}"
 
-  # OmaMac updates itself from GitHub releases (signed mygo updates)
+  # OmaCove updates itself from GitHub releases (signed mygo updates)
   auto_updates true
   depends_on macos: :ventura
 
-  app "OmaMac.app"
+  app "OmaCove.app"
 
   zap trash: [
+    "~/.config/omacove",
     "~/.config/omamac",
+    "~/Library/Logs/OmaCove",
     "~/Library/Preferences/de.diver80.omamac.plist",
   ]
 
-  # OmaMac is ad-hoc signed, not notarized: drop the download quarantine so
+  # OmaCove is ad-hoc signed, not notarized: drop the download quarantine so
   # Gatekeeper lets it start (Homebrew 7 removed --no-quarantine).
   postflight_steps do
     run "/usr/bin/xattr",
-        args:           ["-dr", "com.apple.quarantine", "{{appdir}}/OmaMac.app"],
-        writable_paths: ["OmaMac.app"],
+        args:           ["-dr", "com.apple.quarantine", "{{appdir}}/OmaCove.app"],
+        writable_paths: ["OmaCove.app"],
         writable_base:  :appdir,
         must_succeed:   false
   end
 
   caveats <<~EOS
-    OmaMac is not notarized. If macOS still blocks the first launch, run:
-      xattr -dr com.apple.quarantine /Applications/OmaMac.app
+    OmaCove is not notarized. If macOS still blocks the first launch, run:
+      xattr -dr com.apple.quarantine /Applications/OmaCove.app
   EOS
 end
 CASK
@@ -91,25 +93,25 @@ CASK
   if ! grep -q "diver80/tap/omamac" README.md; then
     cat >> README.md <<'MD'
 
-To install **OmaMac** (menu bar status panels, Jira Quick-Access & Atlassian status):
+To install **OmaCove** (menu bar status panels, Jira Quick-Access & Atlassian status):
 
 ```bash
 brew install --cask diver80/tap/omamac
 ```
 
-OmaMac updates itself; `brew upgrade --cask omamac` works as well.
+OmaCove updates itself; `brew upgrade --cask omamac` works as well.
 MD
   fi
   git add Casks/omamac.rb README.md
   if git diff --staged --quiet; then
     echo "  cask already up to date"
   else
-    git commit -q -m "feat: release OmaMac ${VERSION}"
+    git commit -q -m "feat: release OmaCove ${VERSION}"
     git push -q origin HEAD
     echo "  pushed Casks/omamac.rb"
   fi
 )
 
-echo "✓ OmaMac ${VERSION} released"
+echo "✓ OmaCove ${VERSION} released"
 echo "  https://github.com/${REPO}/releases/tag/${TAG}"
 echo "  brew install --cask diver80/tap/omamac"
