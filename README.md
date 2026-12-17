@@ -36,17 +36,17 @@ The interface is available in English and German: it follows the macOS language,
 ## Installation
 
 ```bash
-brew install --cask diver80/tap/omamac
+brew install --cask diver80/tap/omacove
 ```
 
-OmaCove then keeps itself up to date (signed updates from the [GitHub releases](https://github.com/diver80/omamac/releases)).
+OmaCove then keeps itself up to date (signed updates from the [GitHub releases](https://github.com/diver80/omacove/releases)).
 
 ### Linux (Omarchy)
 
 OmaCove runs on Linux too, made for [Omarchy](https://omarchy.org) (Hyprland and Waybar):
 
 ```bash
-curl -fsSL https://github.com/diver80/omamac/releases/latest/download/install.sh | sh   # ~/.local/omamac.app and the omamac command
+curl -fsSL https://github.com/diver80/omacove/releases/latest/download/install.sh | sh   # ~/.local/omamac.app and the omamac command
 ```
 
 Waybar's tray shows an item's icon but not its text, so OmaCove's menu bar items become Waybar modules instead. OmaCove adds them to the Waybar configuration as it starts (backed up first; Settings › Waybar or `omamac waybar uninstall` takes them out again, `omamac waybar install` puts them back):
@@ -79,6 +79,6 @@ go tool mygo build -platform darwin/universal         # OmaCove.app + DMG in bui
 ## Release
 
 1. Bump `version` in `mygo.json` and add a `## <version>` section to `CHANGELOG.md` (it becomes the release notes in the update dialog).
-2. Commit, then run `./scripts/release.sh`: it tests, tags, builds, uploads the release to `diver80/omamac`, publishes it and updates the cask in `diver80/homebrew-tap`.
+2. Commit, then run `./scripts/release.sh`: it tests, tags, builds, uploads the release to `diver80/omacove`, publishes it and updates the cask in `diver80/homebrew-tap`.
 
 The secret update signing key lives at `~/Library/Application Support/mygo/update-keys/mygo-update.key` (or `MYGO_UPDATER_PRIVATE_KEY`). **Never put it in the repo, and keep a safe backup** – without it, installed apps can no longer accept updates.

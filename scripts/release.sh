@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds OmaCove (macOS Universal, Linux amd64/arm64), publishes the signed release on
-# GitHub (diver80/omamac, read by the in-app auto-updater and install.sh) and updates the
+# GitHub (diver80/omacove, read by the in-app auto-updater and install.sh) and updates the
 # Homebrew cask in diver80/homebrew-tap.
 #
 #   ./scripts/release.sh            # version from mygo.json
@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-REPO="diver80/omamac"
+REPO="diver80/omacove"
 TAP="diver80/homebrew-tap"
 VERSION="$(python3 -c 'import json;print(json.load(open("mygo.json"))["version"])')"
 TAG="v${VERSION}"
@@ -46,14 +46,14 @@ echo "▶ Update Homebrew cask in ${TAP}"
 TAP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TAP_DIR}"' EXIT
 gh repo clone "${TAP}" "${TAP_DIR}" -- --depth=1 -q
-cat > "${TAP_DIR}/Casks/omamac.rb" <<CASK
-cask "omamac" do
+cat > "${TAP_DIR}/Casks/omacove.rb" <<CASK
+cask "omacove" do
   version "${VERSION}"
   sha256 "${SHA}"
 
   url "https://github.com/${REPO}/releases/download/v#{version}/omamac-#{version}.dmg"
   name "OmaCove"
-  desc "Menu bar status panels, Jira Quick-Access and Atlassian status for macOS"
+  desc "Desktop widgets (Übersicht's JSX format), sidebar, launcher and Jira modules"
   homepage "https://github.com/${REPO}"
 
   # OmaCove updates itself from GitHub releases (signed mygo updates)
@@ -90,28 +90,39 @@ CASK
   # Homebrew 7 removed --no-quarantine
   sed -i '' 's/brew install --cask --no-quarantine /brew install --cask /' README.md
   sed -i '' '/--no-quarantine/d' README.md
-  if ! grep -q "diver80/tap/omamac" README.md; then
+  # OmaMac became OmaCove: the old cask goes, and brew follows the rename
+  # (`brew upgrade` moves installs of omamac to omacove).
+  git rm -q --ignore-unmatch Casks/omamac.rb
+  python3 - <<'PY'
+import json, os
+p = "cask_renames.json"
+d = json.load(open(p)) if os.path.exists(p) else {}
+d["omamac"] = "omacove"
+open(p, "w").write(json.dumps(d, indent=2, sort_keys=True) + "\n")
+PY
+  sed -i '' 's#diver80/tap/omamac#diver80/tap/omacove#g; s#upgrade --cask omamac#upgrade --cask omacove#g; s#\*\*OmaMac\*\*#**OmaCove**#g' README.md
+  if ! grep -q "diver80/tap/omacove" README.md; then
     cat >> README.md <<'MD'
 
-To install **OmaCove** (menu bar status panels, Jira Quick-Access & Atlassian status):
+To install **OmaCove** (desktop widgets, sidebar, launcher and Jira modules):
 
 ```bash
-brew install --cask diver80/tap/omamac
+brew install --cask diver80/tap/omacove
 ```
 
-OmaCove updates itself; `brew upgrade --cask omamac` works as well.
+OmaCove updates itself; `brew upgrade --cask omacove` works as well.
 MD
   fi
-  git add Casks/omamac.rb README.md
+  git add Casks/omacove.rb cask_renames.json README.md
   if git diff --staged --quiet; then
     echo "  cask already up to date"
   else
     git commit -q -m "feat: release OmaCove ${VERSION}"
     git push -q origin HEAD
-    echo "  pushed Casks/omamac.rb"
+    echo "  pushed Casks/omacove.rb"
   fi
 )
 
 echo "✓ OmaCove ${VERSION} released"
 echo "  https://github.com/${REPO}/releases/tag/${TAG}"
-echo "  brew install --cask diver80/tap/omamac"
+echo "  brew install --cask diver80/tap/omacove"
