@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -41,6 +42,9 @@ type panelRuntime struct {
 
 // windowKey identifies what a panel window renders; HTML windows load their document once.
 func windowKey(p *PanelSpec) string {
+	if p.Type == PanelTypeJSX {
+		return "jsx:" + sourceFingerprint(p.Source) + ":" + p.ID
+	}
 	if p.Type != PanelTypeHTML {
 		return string(p.Type)
 	}
@@ -58,7 +62,8 @@ type App struct {
 
 	studioWin *mygo.Window
 	walWin    *mygo.Window
-	barWin    *mygo.Window // the launcher's bar as a desktop widget (Config.LauncherWidget)
+	barWin    *mygo.Window  // the launcher's bar as a desktop widget (Config.LauncherWidget)
+	sidebar   *sidebarState // the widget sidebar at the screen's edge (sidebar.go)
 	mainTray  *mygo.Tray
 
 	// Linux: what bar.json holds, and which of Waybar's modules run (waybar.go).
@@ -131,6 +136,10 @@ type App struct {
 	showRuns      bool                 // the chosen panel's recent runs are unfolded
 	usage         usageState           // the agents' plan limits (agent_usage.go)
 
+	// Widgets (widget_engine.go, widget_desktop.go)
+	eng    *widgetEngine
+	layers map[int]*desktopLayer
+
 	// Dashboard (view_dashboard.go)
 	tileRender bool                // a tile is being built: its header drags the tile
 	dashWebs   map[string]*dashWeb // the web views of HTML tiles
@@ -138,14 +147,15 @@ type App struct {
 	dashSel    int
 
 	// Settings & Central Credentials Vault draft state
-	providerIdx   int // 0 = Gemini, 1 = Claude
-	geminiAuthIdx int // 0 = Antigravity OAuth Login, 1 = Gemini API Key
-	geminiModel   string
-	geminiKey     string
-	claudeAuthIdx int // 0 = Anthropic API Key, 1 = Antigravity Claude, 2 = Claude CLI
-	claudeModel   string
-	claudeKey     string
-	shortcutText  string
+	providerIdx         int // 0 = Gemini, 1 = Claude
+	geminiAuthIdx       int // 0 = Antigravity OAuth Login, 1 = Gemini API Key
+	geminiModel         string
+	geminiKey           string
+	claudeAuthIdx       int // 0 = Anthropic API Key, 1 = Antigravity Claude, 2 = Claude CLI
+	claudeModel         string
+	claudeKey           string
+	shortcutText        string
+	sidebarShortcutText string
 
 	vaultNewKey  string
 	vaultNewVal  string
@@ -414,6 +424,20 @@ func (a *App) StartDesktopServices(studioWin *mygo.Window) {
 
 	// 5. Start background ticker to refresh panel data commands
 	go a.backgroundRefreshLoop()
+	if dir := os.Getenv("OMAMAC_DEBUG_CAPTURE"); dir != "" {
+		go func() {
+			time.Sleep(6 * time.Second)
+			a.updateUI(func() { a.debugCaptureDesktop(dir) })
+			a.debugCaptureSidebar(dir)
+			// then the main window's views, one after the other
+			for _, tab := range []StudioTab{TabOverview, TabStore, TabSettings, TabDashboard} {
+				a.updateUI(func() { a.setTab(tab) })
+				time.Sleep(3 * time.Second)
+				a.updateUI(func() { a.debugCaptureMain(dir, studioTabIDs[tab]) })
+				time.Sleep(time.Second)
+			}
+		}()
+	}
 	go a.watchBarSlots()
 	a.barModules = -1
 	go a.autoBar(a.Config.Waybar, min(len(a.barPanels()), barSlots))
@@ -583,8 +607,8 @@ func (a *App) syncAllPanelRuntimes() {
 			}
 		}
 
-		// Sync Floating Desktop HUD Window
-		if p.PinnedFloating {
+		// Sync Floating Desktop HUD Window (macOS: widgets are on the desktop layer instead)
+		if p.PinnedFloating && !(p.Type == PanelTypeJSX && goos == "darwin") {
 			if rt.floating == nil || rt.floating.IsDestroyed() {
 				rt.floating = a.createFloatingPanelWindow(p)
 				rt.floatingKey = key
@@ -598,6 +622,8 @@ func (a *App) syncAllPanelRuntimes() {
 	}
 
 	a.dropDashWebs()
+	a.syncWidgets()
+	a.syncSidebar()
 
 	// Clean up deleted panels
 	for id, rt := range a.runtimes {
@@ -644,6 +670,16 @@ func (a *App) togglePanelFlyout(panelID string) {
 		CornerRadius: 12,
 	}
 	rt.flyoutKey = windowKey(p)
+	if p.Type == PanelTypeJSX {
+		// The widget's page fits its content, within bounds.
+		opts.FitContent = true
+		opts.MinWidth, opts.MinHeight = 240, 80
+		opts.MaxWidth, opts.MaxHeight = 720, 760
+		opts.Width, opts.Height = p.Width, p.Height
+		opts.URL = widgetURL(p.ID, "popover", windowKey(p)[len(windowKey(p))-8:])
+		rt.flyout = a.newPanelFlyout(p, opts)
+		return
+	}
 	if p.Type == PanelTypeHTML {
 		rt.flyout = a.newPanelFlyout(p, opts)
 		htmlDoc := p.HTML
@@ -667,6 +703,30 @@ func (a *App) togglePanelFlyout(panelID string) {
 	}
 }
 
+// syncTray updates the menu bar item of p (its text and tooltip), when it has one.
+func (a *App) syncTray(p *PanelSpec) {
+	rt := a.runtimes[p.ID]
+	if rt == nil || rt.tray == nil {
+		if goos == "linux" {
+			a.writeBarState()
+		}
+		return
+	}
+	rt.tray.SetTitle(p.TrayLabel())
+	rt.tray.SetToolTip(T(p.Title) + " — " + T(p.Subtitle))
+	if goos == "linux" {
+		a.writeBarState()
+	}
+}
+
+// syncPanelViews updates what shows p outside its pages: menu bar item, sidebar icon.
+func (a *App) syncPanelViews(p *PanelSpec) {
+	a.syncTray(p)
+	if a.sidebar != nil && a.sidebar.win != nil {
+		a.syncSidebar()
+	}
+}
+
 // newPanelFlyout is a panel's popover, next to its menu bar item. Linux's trays and
 // Waybar tell no place: there it is a small window (fixed in size, so Hyprland floats
 // it), which goes as it loses the focus.
@@ -684,6 +744,7 @@ func (a *App) newPanelFlyout(p *PanelSpec, opts mygo.FlyoutOptions) *mygo.Window
 		SkipTaskbar:   true,
 		Vibrancy:      opts.Vibrancy,
 		Content:       opts.Content,
+		URL:           opts.URL,
 	})
 	w.OnBlur(func() {
 		if !a.quitting && !w.IsDestroyed() && w.IsVisible() {
@@ -707,7 +768,10 @@ func (a *App) createFloatingPanelWindow(p *PanelSpec) *mygo.Window {
 		Vibrancy:      mygo.VibrancyGlass,
 	}
 	var win *mygo.Window
-	if p.Type == PanelTypeHTML {
+	if p.Type == PanelTypeJSX {
+		opts.URL = widgetURL(p.ID, "window", "1")
+		win = mygo.NewWindow(opts)
+	} else if p.Type == PanelTypeHTML {
 		// HTML has no native header: keep the macOS window buttons for closing.
 		win = mygo.NewWindow(opts)
 		htmlDoc := p.HTML
@@ -824,8 +888,8 @@ func (a *App) refreshDuePanels(force bool) {
 		now := time.Now()
 		dash := a.dashboardShown()
 		for _, p := range a.panels {
-			if !p.Enabled && !p.PinnedFloating && (!dash || p.DashboardOff) {
-				continue
+			if p.Type == PanelTypeJSX || (!p.Enabled && !p.PinnedFloating && (!dash || p.DashboardOff)) {
+				continue // widgets run in their own loops (widget_engine.go)
 			}
 			rt := a.runtimes[p.ID]
 			if rt == nil || rt.refreshing {
@@ -892,8 +956,8 @@ func (a *App) refreshPanelData(ctx context.Context, p *PanelSpec) {
 	case BuiltinAgentUsage:
 		a.refreshAgentUsage(ctx, p)
 	default:
-		if a.isHeld(p) {
-			return // its command waits for the user's OK (panel_watch.go)
+		if p.Type == PanelTypeJSX || a.isHeld(p) {
+			return // widgets run in the engine; held commands wait for the user's OK (panel_watch.go)
 		}
 		_ = p.RunDataRefresh(ctx, panelEnv(a.Vault, a.Jira)...)
 	}
@@ -902,6 +966,13 @@ func (a *App) refreshPanelData(ctx context.Context, p *PanelSpec) {
 // refreshPanelAsync refreshes one panel in the background and re-renders all trays/popovers afterwards.
 func (a *App) refreshPanelAsync(p *PanelSpec, doneMsg string) {
 	if p == nil {
+		return
+	}
+	if p.Type == PanelTypeJSX {
+		a.refreshWidget(p.ID)
+		if doneMsg != "" {
+			a.toast(doneMsg)
+		}
 		return
 	}
 	if !a.desktop {
@@ -1005,24 +1076,13 @@ func (a *App) toast(msg string) {
 	a.toasts = append(a.toasts, msg)
 }
 
-// triggerPrompt1Create runs Prompt 1 to generate 1..N panels of the chosen type ("native", "html", or "both").
+// triggerPrompt1Create runs Prompt 1: the AI writes a widget, which goes on the desktop
+// and the dashboard; the menu bar is the user's choice.
 func (a *App) triggerPrompt1Create() {
 	prompt := strings.TrimSpace(a.prompt1Text)
 	if prompt == "" || a.busy {
 		return
 	}
-	reqType := "native"
-	switch a.prompt1TypeIdx {
-	case 1:
-		reqType = "html"
-	case 2:
-		reqType = "both"
-	}
-	asWidget := a.createPlaceIdx == 1
-	count := a.prompt1CountIdx + 1
-
-	vaultEnv := panelEnv(a.Vault, a.Jira)
-
 	imagePaths := append([]string(nil), a.createImages...)
 	a.lastAIRetry = func() {
 		a.prompt1Text = prompt
@@ -1030,27 +1090,15 @@ func (a *App) triggerPrompt1Create() {
 		a.triggerPrompt1Create()
 	}
 	a.busy = true
-	a.busyLabel = T("KI erstellt das Panel …")
-	ctx, run := a.startAIRun(T("Neues Panel: ") + truncateStr(prompt, 60))
+	a.busyLabel = T("KI baut das Widget …")
+	ctx, run := a.startAIRun(T("Neues Widget: ") + truncateStr(prompt, 60))
 	go func() {
-		var created []*PanelSpec
+		var created *PanelSpec
+		var chk *widgetCheck
 		var providerUsed string
 		images, err := LoadAIImages(ctx, imagePaths)
 		if err == nil {
-			created, providerUsed, err = a.AI.GeneratePanels(ctx, prompt, reqType, count, images...)
-		}
-		if err == nil && len(created) == 0 {
-			err = errors.New(T("die KI hat kein Panel geliefert"))
-		}
-		checks := make([]error, len(created))
-		for i, p := range created {
-			p.Kind = "panel"
-			if asWidget {
-				p.Kind = "widget"
-				p.PinnedFloating = true
-			}
-			progressStep(ctx, T("Prüfe „%s“ …"), p.Title)
-			_, checks[i] = p.CheckPanelSpec(ctx, vaultEnv...)
+			created, chk, providerUsed, err = a.AI.GenerateWidget(ctx, prompt, images...)
 		}
 		a.updateUI(func() {
 			a.busy = false
@@ -1060,42 +1108,45 @@ func (a *App) triggerPrompt1Create() {
 					return
 				}
 				a.statusErr = true
-				a.statusMsg = T("Kein Panel erstellt — ") + errText(err)
+				a.statusMsg = T("Kein Widget erstellt — ") + errText(err)
 				a.toast("⚠️ " + a.statusMsg)
 				return
 			}
-			run.setResult(T("erstellt"), created, checks)
+			created.ID = a.uniquePanelID(created.ID, created.Title)
+			created.Enabled = false // the menu bar is the user's choice
+			created.PinnedFloating = true
+			created.LastCommandOut = chk.State
+			run.setResult(T("erstellt"), []*PanelSpec{created}, []error{checkProblem(chk)})
 			a.createImages = nil
-			for _, p := range created {
-				a.approved.allow(p) // made in OmaMac, its command shown in the result
-				_ = SavePanel(a.Config.PanelsDir, p)
-				a.panels = append(a.panels, p)
-			}
-			if len(created) > 0 {
-				a.selectPanel(created[len(created)-1].ID)
-			}
+			a.approved.allow(created) // made in OmaMac, its code shown in the result
+			_ = SavePanel(a.Config.PanelsDir, created)
+			a.panels = append(a.panels, created)
+			a.selectPanel(created.ID)
 			a.syncAllPanelRuntimes()
 			a.clearStatus()
-			switch {
-			case a.showAIRun: // the open dialog shows the result
-			case len(created) == 1:
-				a.toast(fmt.Sprintf(T("„%s“ erstellt (%s)"), created[0].Title, providerUsed))
-			default:
-				a.toast(fmt.Sprintf(T("%d Panels erstellt (%s)"), len(created), providerUsed))
+			if !a.showAIRun {
+				a.toast(fmt.Sprintf(T("„%s“ erstellt (%s)"), created.Title, providerUsed))
 			}
 		})
 	}()
 }
 
-// triggerPrompt2Refine runs Prompt 2 on a selected panel, runs omamac-check, and hot-reloads its menubar tray & popover.
+// checkProblem is a widget check's failed command as an error, for the AI run's result.
+func checkProblem(chk *widgetCheck) error {
+	if chk == nil || chk.OK() {
+		return nil
+	}
+	return errors.New(chk.Problem())
+}
+
+// triggerPrompt2Refine runs Prompt 2 on a widget: the AI changes its file, OmaMac checks
+// and hot-reloads it everywhere it is shown.
 func (a *App) triggerPrompt2Refine(panelID, refinePrompt string) {
 	refinePrompt = strings.TrimSpace(refinePrompt)
 	target := a.findPanel(panelID)
-	if target == nil || target.IsBuiltin || refinePrompt == "" || a.busy {
+	if target == nil || target.IsBuiltin || target.Type != PanelTypeJSX || refinePrompt == "" || a.busy {
 		return
 	}
-	vaultEnv := panelEnv(a.Vault, a.Jira)
-
 	imagePaths := append([]string(nil), a.refineImages...)
 	a.lastAIRetry = func() {
 		a.prompt2Text = refinePrompt
@@ -1107,18 +1158,11 @@ func (a *App) triggerPrompt2Refine(panelID, refinePrompt string) {
 	ctx, run := a.startAIRun(fmt.Sprintf(T("„%s“ anpassen"), target.Title))
 	go func() {
 		var updated *PanelSpec
+		var chk *widgetCheck
 		var providerUsed string
 		images, err := LoadAIImages(ctx, imagePaths)
 		if err == nil {
-			updated, providerUsed, err = a.AI.RefinePanel(ctx, target, refinePrompt, images...)
-		}
-		if err == nil && updated == nil {
-			err = errors.New(T("die KI hat kein Panel geliefert"))
-		}
-		var checkErr error
-		if updated != nil {
-			progressStep(ctx, T("Prüfe „%s“ …"), updated.Title)
-			_, checkErr = updated.CheckPanelSpec(ctx, vaultEnv...)
+			updated, chk, providerUsed, err = a.AI.RefineWidget(ctx, target, refinePrompt, images...)
 		}
 		a.updateUI(func() {
 			a.busy = false
@@ -1128,11 +1172,12 @@ func (a *App) triggerPrompt2Refine(panelID, refinePrompt string) {
 					return
 				}
 				a.statusErr = true
-				a.statusMsg = T("Panel unverändert — ") + errText(err)
+				a.statusMsg = T("Widget unverändert — ") + errText(err)
 				a.toast("⚠️ " + a.statusMsg)
 				return
 			}
-			run.setResult(T("angepasst"), []*PanelSpec{updated}, []error{checkErr})
+			updated.LastCommandOut = chk.State
+			run.setResult(T("angepasst"), []*PanelSpec{updated}, []error{checkProblem(chk)})
 			replaced := false
 			for i, p := range a.panels {
 				if p.ID == panelID {
@@ -1142,15 +1187,11 @@ func (a *App) triggerPrompt2Refine(panelID, refinePrompt string) {
 				}
 			}
 			if !replaced {
-				return // the panel was deleted while the AI was working: don't bring it back
+				return // the widget was deleted while the AI was working: don't bring it back
 			}
 			a.approved.allow(updated)
 			_ = SavePanel(a.Config.PanelsDir, updated)
 			a.selectPanel(updated.ID)
-			if rt, ok := a.runtimes[updated.ID]; ok && rt.flyout != nil && !rt.flyout.IsDestroyed() {
-				rt.flyout.Destroy()
-				rt.flyout = nil
-			}
 			a.syncAllPanelRuntimes()
 			a.prompt2Text = ""
 			a.refineImages = nil

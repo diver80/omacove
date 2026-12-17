@@ -1,30 +1,27 @@
 package omamac
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
-	"image/png"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/egoist/mygo/ui"
+	"time"
 )
 
-// The omamac command for coding agents (and people) in the panels folder: check a panel,
+// The omamac command for coding agents (and people) in the widget folder: check a widget,
 // list the variables, read the log. AGENTS.md describes it. Secret values never show:
 // what a command prints has them replaced by $NAME.
 
 const cliUsage = `usage: omamac [-config file] <command>
 
-  check <panel.json>      run the panel's command with the variables, show what it printed,
-                          the result and a PNG preview; exit code 1 when the panel fails
-  vars                    the variables panels get (names and descriptions, never values)
-  log [-n 40] [panel-id]  OmaMac's recent log lines, of one panel when an id is given
+  check <widget.jsx>      compile and load the widget, run its command once with the
+                          variables and render it; prints the state, menu bar text and
+                          status; exit code 1 when the widget fails
+  vars                    the variables widgets get (names and descriptions, never values)
+  log [-n 40] [id]        OmaMac's recent log lines, of one widget when an id is given
   bar install             Linux (Omarchy): the menu bar items on the top bar, with text
   open [N | studio]       Linux: open the launcher, the Nth menu bar item or the main window
                           of the running app (or start it)
@@ -43,7 +40,7 @@ func RunCLI(configPath string, args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "check":
 		if len(args) != 2 {
-			fmt.Fprint(stderr, "usage: omamac check <panel.json>\n")
+			fmt.Fprint(stderr, "usage: omamac check <widget.jsx>\n")
 			return 2
 		}
 		return cliCheck(configPath, args[1], stdout, stderr)
@@ -96,103 +93,62 @@ func (m maskingWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// cliCheck runs a panel file once, as OmaMac would, and says what came out.
+// cliCheck runs a widget file once, as OmaMac would, and says what came out.
 func cliCheck(configPath, file string, stdout, stderr io.Writer) int {
 	stdout, stderr = maskingWriter{stdout}, maskingWriter{stderr} // an agent reads this
+	if filepath.Ext(file) != WidgetExt {
+		fmt.Fprintf(stderr, "FAILED: %s is not a widget: OmaMac widgets are %s files (Übersicht's format, see AGENTS.md)\n", file, WidgetExt)
+		return 1
+	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		fmt.Fprintln(stderr, "FAILED:", err)
 		return 1
 	}
-	var spec PanelSpec
-	if err := json.Unmarshal(raw, &spec); err != nil {
-		fmt.Fprintf(stderr, "FAILED: %s is not valid JSON: %v\n", file, err)
-		return 1
-	}
-	strict := json.NewDecoder(bytes.NewReader(raw))
-	strict.DisallowUnknownFields()
-	if err := strict.Decode(&PanelSpec{}); err != nil {
-		fmt.Fprintf(stdout, "• warning: %v (OmaMac ignores it)\n", err)
-	}
-	if id := strings.TrimSuffix(filepath.Base(file), ".json"); spec.ID != "" && spec.ID != id {
-		fmt.Fprintf(stdout, "• note: the id is the file name, %q (not %q)\n", id, spec.ID)
-	}
-	spec.ID = strings.TrimSuffix(filepath.Base(file), ".json")
-
+	id := strings.TrimSuffix(filepath.Base(file), WidgetExt)
 	a, err := newApp(configPath, true)
 	if err != nil {
 		fmt.Fprintln(stderr, "FAILED:", err)
 		return 1
 	}
-	// Only the variables the panel names: an agent in the background calls this without asking.
-	env := onlyVariables(a.PanelEnv(), panelVariables(&spec))
-	notes, checkErr := spec.CheckPanelSpec(context.Background(), env...)
-	for _, n := range notes {
-		fmt.Fprintln(stdout, "•", n)
-	}
-	if runs := panelRuns(spec.ID); len(runs) > 0 {
-		r := runs[0]
-		fmt.Fprintf(stdout, "\nCommand: exit %d after %.1f s\n", r.Exit, r.Duration.Seconds())
-		if out := firstLines(spec.LastCommandOut, 40, 300); out != "" {
-			fmt.Fprintf(stdout, "Output (secret values shown as $NAME):\n%s\n", out)
-		}
-	}
-	fmt.Fprintf(stdout, "\nResult: status %q · menu bar %q · %d metrics · %d rows · %d actions\n",
-		spec.Status, spec.BadgeText, len(spec.Metrics), len(spec.Rows), len(spec.Actions))
-
-	if spec.Type == PanelTypeNative && spec.BuiltinKind == "" {
-		dir := filepath.Join(filepath.Dir(file), ".previews")
-		if path, err := writePanelPreview(a, &spec, dir); err == nil {
-			fmt.Fprintf(stdout, "Preview: %s\n", path)
-		} else {
-			fmt.Fprintln(stdout, "• no preview:", err)
-		}
-	} else if spec.Type == PanelTypeHTML {
-		fmt.Fprintln(stdout, "• HTML panels have no preview here: open the panel in OmaMac")
-	}
-
-	if checkErr != nil {
-		fmt.Fprintln(stderr, "FAILED:", checkErr)
+	spec := &PanelSpec{ID: id, Type: PanelTypeJSX, Source: string(raw)}
+	// Only the variables the widget names: an agent in the background calls this without asking.
+	env := onlyVariables(a.PanelEnv(), panelVariables(spec))
+	dir, _ := filepath.Abs(filepath.Dir(file))
+	res := checkWidget(context.Background(), dir, id, string(raw), env)
+	if res.Err != nil {
+		fmt.Fprintln(stderr, "FAILED:", res.Err)
 		return 1
 	}
-	fmt.Fprintln(stdout, "OK")
+	title := res.Meta.Title
+	if title == "" {
+		title = humanizeID(id)
+	}
+	fmt.Fprintf(stdout, "Widget: %s %s\n", res.Meta.Icon, title)
+	switch {
+	case res.Command == "function":
+		fmt.Fprintln(stdout, "Command: a function (run() calls)")
+	case res.Command != "":
+		fmt.Fprintf(stdout, "Command: %s\n", firstLines(res.Command, 6, 200))
+	default:
+		fmt.Fprintln(stdout, "Command: none")
+	}
+	if res.Every > 0 {
+		fmt.Fprintf(stdout, "Refresh: every %s\n", res.Every)
+	} else {
+		fmt.Fprintln(stdout, "Refresh: once")
+	}
+	fmt.Fprintf(stdout, "State after one run (secret values shown as $NAME):\n%s\n", res.State)
+	fmt.Fprintf(stdout, "Menu bar: %q · status: %q\n", res.MenuBar, res.Status)
+	if res.Every > 0 && res.Every < 2*time.Second && res.Command != "" && res.Command != "function" {
+		fmt.Fprintln(stdout, "• note: the command runs every second; set refreshFrequency as slow as the data allows")
+	}
+	if res.CommandErr != "" {
+		fmt.Fprintln(stderr, "FAILED: the command failed:", res.CommandErr)
+		return 1
+	}
+	fmt.Fprintln(stdout, "OK – open OmaMac to see it rendered")
 	return 0
-}
-
-// writePanelPreview renders the panel as its menu bar popover shows it.
-func writePanelPreview(a *App, p *PanelSpec, dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	shown := maskedTexts(p) // the agent looks at the picture, too
-	img := ui.Render(func(c *ui.Context) { a.renderNativePanelPopover(c, shown, nil, nil) }, p.Width, p.Height, 2.0)
-	path := filepath.Join(dir, p.ID+".png")
-	f, err := os.Create(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
-// maskedTexts is a copy of p whose texts show secret values as $NAME.
-func maskedTexts(p *PanelSpec) *PanelSpec {
-	cp := *p
-	cp.Title, cp.Subtitle, cp.BadgeText = maskSecrets(p.Title), maskSecrets(p.Subtitle), maskSecrets(p.BadgeText)
-	cp.Metrics = append([]PanelMetric(nil), p.Metrics...)
-	for i := range cp.Metrics {
-		m := &cp.Metrics[i]
-		m.Label, m.Value, m.Unit = maskSecrets(m.Label), maskSecrets(m.Value), maskSecrets(m.Unit)
-	}
-	cp.Rows = append([]PanelRow(nil), p.Rows...)
-	for i := range cp.Rows {
-		r := &cp.Rows[i]
-		r.Left, r.Right, r.Badge = maskSecrets(r.Left), maskSecrets(r.Right), maskSecrets(r.Badge)
-	}
-	return &cp
 }
 
 // onlyVariables keeps the NAME=value entries of env whose NAME is in names.

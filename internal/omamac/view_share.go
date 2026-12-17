@@ -258,7 +258,7 @@ func (a *App) renderImportDialog(c *ui.Context) {
 	known := a.knownVariables()
 	ui.Modal(c.Key("import"), &a.showImport, func() {
 		ui.Column(c).Width(640).Gap(12).Children(func() {
-			title := fmt.Sprintf(T("%d Panels importieren"), len(b.Panels))
+			title := fmt.Sprintf(T("%d Widgets importieren"), len(b.Panels))
 			if len(b.Panels) == 1 {
 				title = fmt.Sprintf(T("„%s“ importieren"), b.Panels[0].Title)
 			}
@@ -270,7 +270,7 @@ func (a *App) renderImportDialog(c *ui.Context) {
 			ui.Text(c, src).FontSize(11.5).TextColor(t.TextMuted)
 
 			ui.Row(c).FillWidth().Padding(8, 12).Radius(8).Background(t.Warning.Alpha(0.12)).Children(func() {
-				ui.Text(c, T("Panels führen Befehle auf deinem Mac aus. Sie kommen ausgeschaltet an – sieh dir die Befehle an und schalte ein Panel erst dann in der Menüleiste ein.")).
+				ui.Text(c, T("Widgets führen Befehle auf deinem Mac aus. Sieh dir den Code an, bevor du importierst – sie kommen aufs Dashboard, Desktop und Menüleiste schaltest du selbst ein.")).
 					FontSize(12).FillWidth()
 			})
 
@@ -289,7 +289,13 @@ func (a *App) renderImportDialog(c *ui.Context) {
 								})
 								pillBadge(c, string(p.Type), t.Accent.Alpha(0.15), t.Accent)
 							})
-							if cmd := strings.TrimSpace(p.Command); cmd != "" {
+							if code := strings.TrimSpace(p.Source); code != "" {
+								open := a.importShowCmd[idx]
+								ui.Collapsible(c, fmt.Sprintf(T("Code ansehen (%d Zeilen)"), strings.Count(code, "\n")+1), &open, func() {
+									codeBlock(c, code)
+								})
+								a.importShowCmd[idx] = open
+							} else if cmd := strings.TrimSpace(p.Command); cmd != "" {
 								open := a.importShowCmd[idx]
 								ui.Collapsible(c, fmt.Sprintf(T("Befehl ansehen (%d Zeilen, alle %d s)"), strings.Count(cmd, "\n")+1, p.RefreshSeconds), &open, func() {
 									codeBlock(c, cmd)
@@ -363,7 +369,7 @@ func (a *App) importPanels(b *ShareBundle) {
 	}
 	a.showImport = false
 	a.importBundle = nil
-	a.toast(fmt.Sprintf(T("%d Panel(s) importiert – ausgeschaltet; zum Anzeigen „Menüleiste“ einschalten"), len(b.Panels)))
+	a.toast(fmt.Sprintf(T("%d Widget(s) importiert – auf dem Dashboard; Desktop und Menüleiste schaltest du ein"), len(b.Panels)))
 }
 
 // uniquePanelID keeps id when it is free, else derives a free one.

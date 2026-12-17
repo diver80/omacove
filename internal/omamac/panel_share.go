@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -47,8 +48,9 @@ var (
 	// $NAME / ${NAME} in shell, os.environ.get("NAME") / os.environ["NAME"] / os.getenv("NAME") in Python
 	varRefRes = []*regexp.Regexp{
 		regexp.MustCompile(`\$\{?([A-Z][A-Z0-9_]{2,})\}?`),
-		regexp.MustCompile(`environ(?:\.get\(|\[)\s*['"]([A-Z][A-Z0-9_]{2,})['"]`),
-		regexp.MustCompile(`getenv\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]`),
+		// (a quote may be escaped: the command sits in a JS string of a widget)
+		regexp.MustCompile(`environ(?:\.get\(|\[)\s*\\?['"]([A-Z][A-Z0-9_]{2,})\\?['"]`),
+		regexp.MustCompile(`getenv\(\s*\\?['"]([A-Z][A-Z0-9_]{2,})\\?['"]`),
 	}
 	urlRe    = regexp.MustCompile(`https?://[^\s'"<>()\\]+`)
 	tokenRes = []*regexp.Regexp{
@@ -67,7 +69,7 @@ var (
 // shareText is everything of p that is exported and could carry a secret or an address.
 func shareText(p *PanelSpec) string {
 	var b strings.Builder
-	for _, s := range []string{p.Title, p.Subtitle, p.Command, p.HTML, p.MenuBarText} {
+	for _, s := range []string{p.Title, p.Subtitle, p.Command, p.HTML, p.Source, p.MenuBarText} {
 		b.WriteString(s)
 		b.WriteByte('\n')
 	}
@@ -126,7 +128,7 @@ func CheckForSharing(p *PanelSpec, env []string, withHistory bool) ShareCheck {
 func panelVariables(p *PanelSpec) []string {
 	seen := map[string]bool{}
 	var out []string
-	texts := []string{p.Command, p.HTML}
+	texts := []string{p.Command, p.HTML, p.Source}
 	for _, a := range p.Actions {
 		texts = append(texts, a.Command, a.URL)
 	}
@@ -151,6 +153,10 @@ func sanitizeForShare(p *PanelSpec, withHistory bool) *PanelSpec {
 	c.LastUpdated, c.LastCommandOut, c.LastCheckMsg = "", "", ""
 	c.Enabled, c.PinnedFloating = false, false
 	c.IsBuiltin, c.BuiltinKind = false, ""
+	c.DesktopPos, c.DesktopDisplay, c.LastRunError = nil, 0, ""
+	if c.Type == PanelTypeJSX { // its code makes these again
+		c.BadgeText, c.Status = "", ""
+	}
 	if strings.TrimSpace(c.Command) != "" { // the command produces these again
 		c.Metrics, c.Rows, c.BadgeText, c.Status = nil, nil, "", ""
 	}
@@ -190,7 +196,7 @@ func BuildShareBundle(panels []*PanelSpec, env []string, catalog []CredentialMet
 		}
 	}
 	if len(b.Panels) == 0 {
-		return nil, errors.New(T("keine eigenen Panels zum Exportieren (System-Module werden nicht exportiert)"))
+		return nil, errors.New(T("keine eigenen Widgets zum Exportieren (System-Module werden nicht exportiert)"))
 	}
 	sort.Slice(b.Variables, func(i, j int) bool { return b.Variables[i].Name < b.Variables[j].Name })
 	return b, nil
@@ -214,10 +220,18 @@ func ParseShareBundle(data []byte) (*ShareBundle, error) {
 		if b.Version > shareFormatVer {
 			return nil, fmt.Errorf(T("die Datei stammt von einer neueren OmaMac-Version (%s) – bitte OmaMac aktualisieren"), b.AppVersion)
 		}
+	} else if src := extractJSX(text); src != "" && strings.Contains(src, "render") {
+		// a widget file, or an answer with one: the widget itself
+		p := &PanelSpec{ID: "widget", Title: "Widget", Type: PanelTypeJSX, Source: strings.TrimSpace(src) + "\n"}
+		applyStaticMeta(os.TempDir(), p)
+		if p.Title != "Widget" {
+			p.ID = Slugify(p.Title)
+		}
+		b = ShareBundle{Format: shareFormatName, Version: shareFormatVer, Panels: []*PanelSpec{p}}
 	} else {
 		panels, perr := extractPanelsFromText(text)
 		if perr != nil || len(panels) == 0 {
-			return nil, errors.New(T("kein OmaMac-Panel erkannt – erwartet wird eine .omamac-Datei oder Panel-JSON"))
+			return nil, errors.New(T("kein OmaMac-Widget erkannt – erwartet wird eine .omamac- oder .jsx-Datei"))
 		}
 		b = ShareBundle{Format: shareFormatName, Version: shareFormatVer, Panels: panels}
 	}
@@ -228,11 +242,15 @@ func ParseShareBundle(data []byte) (*ShareBundle, error) {
 		}
 		p.IsBuiltin, p.BuiltinKind = false, ""
 		p.Enabled, p.PinnedFloating = false, false
+		if p.Type != PanelTypeJSX { // a panel of OmaMac 1.x: it becomes a widget
+			p.Type, p.Source = PanelTypeJSX, legacyPanelToJSX(p)
+			p.Command, p.HTML, p.Metrics, p.Rows, p.Actions = "", "", nil, nil, nil
+		}
 		p.Normalize()
 		ok = append(ok, p)
 	}
 	if len(ok) == 0 {
-		return nil, errors.New(T("die Datei enthält keine Panels"))
+		return nil, errors.New(T("die Datei enthält keine Widgets"))
 	}
 	b.Panels = ok
 	if len(b.Variables) == 0 { // bare panel JSON: work them out
@@ -254,5 +272,5 @@ func shareFileName(panels []*PanelSpec) string {
 	if len(panels) == 1 {
 		return Slugify(panels[0].Title) + "." + ShareFileExt
 	}
-	return fmt.Sprintf("omamac-panels-%s.%s", time.Now().Format("2006-01-02"), ShareFileExt)
+	return fmt.Sprintf("omamac-widgets-%s.%s", time.Now().Format("2006-01-02"), ShareFileExt)
 }

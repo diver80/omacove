@@ -49,6 +49,9 @@ func commandFingerprint(p *PanelSpec) string {
 	if p == nil || p.BuiltinKind != "" {
 		return ""
 	}
+	if p.Type == PanelTypeJSX {
+		return sourceFingerprint(p.Source) // a widget's code runs commands: any change counts
+	}
 	var parts []string
 	if c := strings.TrimSpace(p.Command); c != "" {
 		parts = append(parts, c)
@@ -85,20 +88,30 @@ func approvalsPath(configPath string) string {
 // panel there is counts as allowed: they all ran before.
 func loadApprovals(path string, panels []*PanelSpec) *approvals {
 	ap := &approvals{path: path, ids: map[string]string{}, shipped: map[string]string{}}
-	for _, p := range StarterPanels() {
-		if fp := commandFingerprint(p); fp != "" {
-			ap.shipped[p.ID] = fp
-		}
-	}
-	for _, cat := range StoreCatalog() {
-		if cat.Spec != nil {
-			if fp := commandFingerprint(cat.Spec); fp != "" {
-				ap.shipped[cat.Spec.ID] = fp
-			}
+	for _, name := range templateNames {
+		if fp := sourceFingerprint(TemplateSource(name)); fp != "" {
+			ap.shipped[name] = fp
 		}
 	}
 	raw, err := os.ReadFile(path)
 	if err == nil && json.Unmarshal(raw, &ap.ids) == nil {
+		// Panels converted to widgets keep what the user allowed.
+		changed := false
+		for id, fp := range ap.ids {
+			if old, nw, ok := migratedFingerprint(id); ok && (old == fp || old == "") && nw != "" {
+				ap.ids[id] = nw
+				changed = true
+			}
+		}
+		for _, p := range panels {
+			if old, nw, ok := migratedFingerprint(p.ID); ok && old == "" && nw != "" && ap.ids[p.ID] == "" {
+				ap.ids[p.ID] = nw // it ran nothing before: its converted code is OmaMac's own
+				changed = true
+			}
+		}
+		if changed {
+			ap.saveLocked()
+		}
 		return ap
 	}
 	ap.ids = map[string]string{}
@@ -127,6 +140,16 @@ func (ap *approvals) allowed(p *PanelSpec) bool {
 	ap.mu.Lock()
 	defer ap.mu.Unlock()
 	return ap.ids[p.ID] == fp || ap.shipped[p.ID] == fp
+}
+
+// allowedFP reports whether the widget id may run the code with fingerprint fp.
+func (ap *approvals) allowedFP(id, fp string) bool {
+	if fp == "" || ap == nil {
+		return true
+	}
+	ap.mu.Lock()
+	defer ap.mu.Unlock()
+	return ap.ids[id] == fp || ap.shipped[id] == fp
 }
 
 // allow lets p's current commands run.
@@ -161,12 +184,30 @@ func (ap *approvals) forget(id string) {
 }
 
 // isHeld reports whether p waits for the user to allow its commands.
-func (a *App) isHeld(p *PanelSpec) bool { return !a.approved.allowed(p) }
+func (a *App) isHeld(p *PanelSpec) bool {
+	if a.Config != nil && a.Config.TrustWidgetFolder && p.Type == PanelTypeJSX {
+		return false // the user trusts the folder, as Übersicht does
+	}
+	return !a.approved.allowed(p)
+}
+
+// widgetAllowed reports whether widget id may run the code with fingerprint fp.
+func (a *App) widgetAllowed(id, fp string) bool {
+	if a.Config != nil && a.Config.TrustWidgetFolder {
+		return true
+	}
+	return a.approved.allowedFP(id, fp)
+}
 
 // allowPanel is the user's OK in the review box: the commands run from now on.
 func (a *App) allowPanel(p *PanelSpec) {
 	a.approved.allow(p)
 	logf("watch", "%s: commands allowed by the user", p.ID)
+	if p.Type == PanelTypeJSX {
+		a.refreshWidget(p.ID)
+		a.toast(fmt.Sprintf(T("„%s“ freigegeben"), p.Title))
+		return
+	}
 	a.refreshPanelAsync(p, fmt.Sprintf(T("„%s“ freigegeben"), p.Title))
 }
 
@@ -188,7 +229,7 @@ func (a *App) watchPanels() {
 			names := map[string]bool{}
 			for _, e := range events {
 				for _, path := range []string{e.Path, e.OldPath} {
-					if strings.HasSuffix(path, ".json") && !strings.Contains(path, "/") && !e.IsDir {
+					if strings.HasSuffix(path, WidgetExt) && !strings.Contains(path, "/") && !strings.HasPrefix(path, ".") && !e.IsDir {
 						names[path] = true
 					}
 				}
@@ -210,18 +251,21 @@ func (a *App) watchPanels() {
 	}()
 }
 
-// reloadPanelFile takes over a panel file changed outside OmaMac (name is its file name in
-// the panels folder). Runs on the main thread.
+// reloadPanelFile takes over a widget file changed outside OmaMac (name is its file name in
+// the widgets folder): a new file is a new widget on the dashboard, a changed one shows its
+// new version at once (hot reload), a deleted one goes. Runs on the main thread.
 func (a *App) reloadPanelFile(name string) {
-	path := filepath.Join(a.Config.PanelsDir, name)
-	id := strings.TrimSuffix(name, ".json")
+	dir := a.Config.PanelsDir
+	path := filepath.Join(dir, name)
+	id := strings.TrimSuffix(name, WidgetExt)
 	existing := a.findPanel(id)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		if existing != nil && existing.Deletable() {
+		if existing != nil && existing.Type == PanelTypeJSX {
+			_ = DeletePanel(dir, id)
 			a.removePanel(id)
 			a.approved.forget(id)
-			logf("watch", "%s: file removed, panel removed", id)
+			logf("watch", "%s: file removed, widget removed", id)
 			a.toast(fmt.Sprintf(T("„%s“ entfernt – die Datei wurde gelöscht"), existing.Title))
 		}
 		return
@@ -229,55 +273,39 @@ func (a *App) reloadPanelFile(name string) {
 	if err != nil || isOwnWrite(path, data) {
 		return
 	}
-	var p PanelSpec
-	if err := json.Unmarshal(data, &p); err != nil {
-		logf("watch", "%s: not a valid panel: %v", name, err)
-		a.toast(fmt.Sprintf(T("%s ist kein gültiges Panel: %v"), name, err))
-		return
-	}
-	p.ID = id // the file name is the id
-	p.Normalize()
 	if a.externalAt == nil {
 		a.externalAt = map[string]time.Time{}
 	}
 	a.externalAt[id] = time.Now() // for the result of an agent's run
 
 	if existing == nil {
-		wanted := p.Enabled || p.PinnedFloating
-		p.Enabled, p.PinnedFloating = false, false // the switches are the user's
-		if wanted {
-			_ = SavePanel(a.Config.PanelsDir, &p)
-		}
-		a.panels = append(a.panels, &p)
-		logf("watch", "%s: new panel from the folder (held: %v)", id, a.isHeld(&p))
+		p := newWidgetSpec(id)
+		p.Source = string(data)
+		applyStaticMeta(dir, p)
+		p.Normalize()
+		_ = SavePanel(dir, p)
+		a.panels = append(a.panels, p)
+		logf("watch", "%s: new widget from the folder (held: %v)", id, a.isHeld(p))
 		a.selectPanel(id)
 		a.syncAllPanelRuntimes()
-		a.announceExternal(&p, fmt.Sprintf(T("Neues Panel „%s“ – ausgeschaltet; in OmaMac prüfen und einschalten"), p.Title))
-		if !a.isHeld(&p) {
-			a.refreshPanelAsync(&p, "")
-		}
+		a.announceExternal(p, fmt.Sprintf(T("Neues Widget „%s“ – auf dem Dashboard; Desktop und Menüleiste schaltest du in OmaMac ein"), p.Title))
 		return
 	}
-
-	p.Enabled, p.PinnedFloating = existing.Enabled, existing.PinnedFloating
-	for i, q := range a.panels {
-		if q.ID == id {
-			a.panels[i] = &p
-		}
+	if existing.Type != PanelTypeJSX {
+		return
 	}
-	if rt, ok := a.runtimes[id]; ok && rt.flyout != nil && !rt.flyout.IsDestroyed() {
-		rt.flyout.Destroy() // it shows the new version when opened again
-		rt.flyout = nil
-	}
+	existing.Source = string(data)
+	applyStaticMeta(dir, existing)
+	existing.LastRunError = ""
 	a.syncAllPanelRuntimes()
-	held := a.isHeld(&p)
+	held := a.isHeld(existing)
 	logf("watch", "%s: changed in the folder (held: %v)", id, held)
 	if held {
 		a.selectPanel(id)
-		a.announceExternal(&p, fmt.Sprintf(T("Befehl von „%s“ geändert – läuft erst nach deiner Freigabe in OmaMac"), p.Title))
+		a.announceExternal(existing, fmt.Sprintf(T("„%s“ geändert – läuft erst nach deiner Freigabe in OmaMac"), existing.Title))
 		return
 	}
-	a.refreshPanelAsync(&p, fmt.Sprintf(T("„%s“ neu geladen"), p.Title))
+	a.toast(fmt.Sprintf(T("„%s“ neu geladen"), existing.Title))
 }
 
 // announceExternal tells about a panel an agent wrote: in the window, and as a system

@@ -88,44 +88,70 @@ func TestLogMasksSecrets(t *testing.T) {
 	}
 }
 
-// A panel an agent writes into the folder arrives switched off, and its command waits
-// for the user's OK; a changed command waits again; OmaMac's own writes are no change.
+func writeWidgetFile(t *testing.T, dir, name, src string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// waitFor polls cond for up to d.
+func waitFor(d time.Duration, cond func() bool) bool {
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if cond() {
+			return true
+		}
+	}
+	return cond()
+}
+
+// A widget an agent writes into the folder shows up on the dashboard, but its command
+// waits for the user's OK; a changed command waits again; OmaMac's own writes are no change.
 func TestExternalPanelWaitsForApproval(t *testing.T) {
 	app := newTestApp(t)
 	dir := app.Config.PanelsDir
 	marker := filepath.Join(t.TempDir(), "ran")
-	writePanelFile(t, dir, "agent-made.json", map[string]any{
-		"id": "something-else", "title": "Agent made", "enabled": true,
-		"command": "touch " + marker + "; echo BADGE=ran",
-	})
-	app.reloadPanelFile("agent-made.json")
+	src := "export const meta = { title: \"Agent made\" }\nexport const command = \"touch " + marker + "; echo ran\"\n" +
+		"export const menubar = ({ output }) => output.trim()\nexport const render = ({ output }) => <div>{output}</div>\n"
+	writeWidgetFile(t, dir, "agent-made.jsx", src)
+	app.reloadPanelFile("agent-made.jsx")
 	p := app.findPanel("agent-made")
 	if p == nil {
-		t.Fatal("the file's panel was not added (the file name is its id)")
+		t.Fatal("the file's widget was not added (the file name is its id)")
 	}
-	if p.Enabled || !app.isHeld(p) {
-		t.Fatalf("new panel: enabled %v, held %v", p.Enabled, app.isHeld(p))
+	if p.Type != PanelTypeJSX || p.Title != "Agent made" || p.Enabled || p.DashboardOff || !app.isHeld(p) {
+		t.Fatalf("new widget: type %s title %q menu bar %v dashboard off %v held %v", p.Type, p.Title, p.Enabled, p.DashboardOff, app.isHeld(p))
 	}
 	if status, _ := app.panelStatusLine(p); status != "warn" {
-		t.Fatalf("held panel shows %q", status)
+		t.Fatalf("held widget shows %q", status)
 	}
-	app.refreshPanelData(context.Background(), p)
+	if app.widgetAllowed(p.ID, sourceFingerprint(p.Source)) {
+		t.Fatal("the engine may run a held widget")
+	}
+	if _, err := app.runWidgetCommand(p.ID, "touch "+marker); err == nil {
+		t.Fatal("run() of a held widget ran")
+	}
+	time.Sleep(300 * time.Millisecond)
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("a held command ran")
-	}
-	app.runPanelAction(p, PanelAction{Command: "touch " + marker})
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("an action of a held panel ran")
 	}
 	img := ui.Render(app.RenderStudioView, 1280, 800, 1) // with the review box
 	if img == nil {
 		t.Fatal("no render")
 	}
 
-	app.approved.allow(p)
-	app.refreshPanelData(context.Background(), p)
-	if _, err := os.Stat(marker); err != nil || p.BadgeText != "ran" {
-		t.Fatalf("an allowed command did not run (badge %q)", p.BadgeText)
+	app.allowPanel(p)
+	if !app.widgetAllowed(p.ID, sourceFingerprint(p.Source)) {
+		t.Fatal("an allowed widget is still held")
+	}
+	if _, err := app.runWidgetCommand(p.ID, "touch "+marker); err != nil {
+		t.Fatalf("run() of an allowed widget: %v", err)
+	}
+	if !waitFor(2*time.Second, func() bool { _, err := os.Stat(marker); return err == nil }) {
+		t.Fatal("an allowed command did not run")
 	}
 	if again := loadApprovals(approvalsPath(app.ConfigPath), nil); !again.allowed(p) {
 		t.Fatal("the approval was not saved")
@@ -134,32 +160,34 @@ func TestExternalPanelWaitsForApproval(t *testing.T) {
 	// OmaMac's own save is not a change from outside
 	p.Enabled = true
 	_ = SavePanel(dir, p)
-	app.reloadPanelFile("agent-made.json")
+	app.reloadPanelFile("agent-made.jsx")
 	if app.findPanel("agent-made") != p {
-		t.Fatal("OmaMac's own write replaced the panel")
+		t.Fatal("OmaMac's own write replaced the widget")
 	}
 
-	// the agent changes the command: it waits again, the switches stay the user's
-	writePanelFile(t, dir, "agent-made.json", map[string]any{"title": "Agent made", "enabled": false, "command": "echo BADGE=changed"})
-	app.reloadPanelFile("agent-made.json")
+	// the agent changes the code: it waits again, the switches stay the user's
+	writeWidgetFile(t, dir, "agent-made.jsx", strings.Replace(src, "echo ran", "echo changed", 1))
+	app.reloadPanelFile("agent-made.jsx")
 	p = app.findPanel("agent-made")
 	if !p.Enabled || !app.isHeld(p) {
-		t.Fatalf("changed panel: enabled %v, held %v", p.Enabled, app.isHeld(p))
+		t.Fatalf("changed widget: menu bar %v, held %v", p.Enabled, app.isHeld(p))
 	}
 
-	// the file goes: so does the panel
-	_ = os.Remove(filepath.Join(dir, "agent-made.json"))
-	app.reloadPanelFile("agent-made.json")
+	// the file goes: so does the widget, and its state
+	_ = os.Remove(filepath.Join(dir, "agent-made.jsx"))
+	app.reloadPanelFile("agent-made.jsx")
 	if app.findPanel("agent-made") != nil {
-		t.Fatal("the panel of a deleted file stayed")
+		t.Fatal("the widget of a deleted file stayed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, stateDirName, "agent-made.json")); err == nil {
+		t.Fatal("the state of a deleted widget stayed")
 	}
 
-	// a broken file changes nothing
-	_ = os.WriteFile(filepath.Join(dir, "broken.json"), []byte("{"), 0o644)
-	n := len(app.panels)
-	app.reloadPanelFile("broken.json")
-	if len(app.panels) != n {
-		t.Fatal("a broken file added a panel")
+	// a broken file is a widget that shows its error, not a crash
+	writeWidgetFile(t, dir, "broken.jsx", "export const render = () => <div>{")
+	app.reloadPanelFile("broken.jsx")
+	if b := app.findPanel("broken"); b == nil || b.Type != PanelTypeJSX {
+		t.Fatal("a broken file is not shown as a widget")
 	}
 }
 
@@ -179,8 +207,8 @@ func TestApprovalsAllowExistingPanelsOnce(t *testing.T) {
 	if !ap.allowed(&PanelSpec{ID: "static"}) {
 		t.Fatal("a panel without a command needs no approval")
 	}
-	for _, p := range StarterPanels() {
-		if !ap.allowed(p) {
+	for _, name := range templateNames {
+		if p := templateSpec(name); !ap.allowed(p) {
 			t.Fatalf("the delivered template %q needs approval", p.ID)
 		}
 	}
@@ -241,21 +269,21 @@ func TestAgentWorkspace(t *testing.T) {
 	}
 }
 
-// omamac check runs a panel, masks secret values and fails with the script.
+// omamac check runs a widget, masks secret values and fails with the script.
 func TestCLICheck(t *testing.T) {
 	app := newTestApp(t)
 	_ = app.Vault.Set("SHOP_TOKEN", "value-not-for-agents", "")
 	dir := app.Config.PanelsDir
-	writePanelFile(t, dir, "shop.json", map[string]any{
-		"title": "Shop", "titel": "typo",
-		"command": `echo '{"badge_text":"token '"$SHOP_TOKEN"'","status":"ok","rows":[{"left":"a","right":"b"}]}'`,
-	})
+	writeWidgetFile(t, dir, "shop.jsx", "export const meta = { title: \"Shop\", icon: \"🛒\" }\n"+
+		"export const command = \"echo token $SHOP_TOKEN\"\nexport const refreshFrequency = 60000\n"+
+		"export const menubar = ({ output }) => output.trim()\nexport const status = \"ok\"\n"+
+		"export const render = ({ output }) => <div>{output}</div>\n")
 	var out, errb bytes.Buffer
-	if code := RunCLI(app.ConfigPath, []string{"check", filepath.Join(dir, "shop.json")}, &out, &errb); code != 0 {
+	if code := RunCLI(app.ConfigPath, []string{"check", filepath.Join(dir, "shop.jsx")}, &out, &errb); code != 0 {
 		t.Fatalf("check failed (%d): %s %s", code, out.String(), errb.String())
 	}
 	text := out.String()
-	for _, want := range []string{"$SHOP_TOKEN", "1 rows", "Preview:", "unknown field \"titel\"", "OK"} {
+	for _, want := range []string{"🛒 Shop", "$SHOP_TOKEN", "Refresh: every 1m0s", `status: "ok"`, "OK"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("check output lacks %q:\n%s", want, text)
 		}
@@ -263,15 +291,17 @@ func TestCLICheck(t *testing.T) {
 	if strings.Contains(text, "value-not-for-agents") {
 		t.Fatalf("check printed a secret value:\n%s", text)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".previews", "shop.png")); err != nil {
-		t.Fatalf("no preview: %v", err)
-	}
 
-	writePanelFile(t, dir, "broken.json", map[string]any{"title": "Broken", "command": "echo oops >&2; exit 2"})
+	writeWidgetFile(t, dir, "broken.jsx", "export const command = \"echo oops >&2; exit 2\"\nexport const render = () => <div />\n")
 	out.Reset()
 	errb.Reset()
-	if code := RunCLI(app.ConfigPath, []string{"check", filepath.Join(dir, "broken.json")}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "oops") {
-		t.Fatalf("a failing panel: code %d, %q", code, errb.String())
+	if code := RunCLI(app.ConfigPath, []string{"check", filepath.Join(dir, "broken.jsx")}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "oops") {
+		t.Fatalf("a failing widget: code %d, %q", code, errb.String())
+	}
+	writeWidgetFile(t, dir, "syntax.jsx", "export const render = () => <div>{\n")
+	errb.Reset()
+	if code := RunCLI(app.ConfigPath, []string{"check", filepath.Join(dir, "syntax.jsx")}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "syntax.jsx:") {
+		t.Fatalf("a syntax error: code %d, %q", code, errb.String())
 	}
 	if code := RunCLI(app.ConfigPath, []string{"nope"}, &out, &errb); code != 2 {
 		t.Fatalf("unknown command: %d", code)
@@ -493,8 +523,8 @@ echo '{"type":"result","is_error":false,"result":"done","permission_denials":[{"
 func TestPanelsWrittenSince(t *testing.T) {
 	app := newTestApp(t)
 	start := time.Now()
-	writePanelFile(t, app.Config.PanelsDir, "from-agent.json", map[string]any{"title": "From agent", "enabled": true})
-	app.reloadPanelFile("from-agent.json")
+	writeWidgetFile(t, app.Config.PanelsDir, "from-agent.jsx", "export const render = () => <div>hi</div>\n")
+	app.reloadPanelFile("from-agent.jsx")
 	got := app.panelsWrittenSince(start)
 	if len(got) != 1 || got[0].ID != "from-agent" {
 		t.Fatalf("written: %v", got)

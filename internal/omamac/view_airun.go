@@ -72,8 +72,11 @@ func summarizePanel(p *PanelSpec, checkErr error) aiResultPanel {
 		badge: p.BadgeText, status: p.Status,
 		firstOutput: truncateStr(strings.TrimSpace(p.LastCommandOut), 600),
 	}
-	if p.Type == PanelTypeHTML {
+	switch p.Type {
+	case PanelTypeHTML:
 		r.kind = "HTML"
+	case PanelTypeJSX:
+		r.kind = "Widget"
 	}
 	for _, a := range p.Actions {
 		target := a.Command

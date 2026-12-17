@@ -20,7 +20,17 @@ const keychainService = "de.diver80.omamac.vault"
 var legacyVaultItems interface {
 	Get(key string) ([]byte, error)
 	Delete(key string) error
-} = mygo.Secrets.Service(keychainService)
+} = legacyVaultStore()
+
+func legacyVaultStore() interface {
+	Get(key string) ([]byte, error)
+	Delete(key string) error
+} {
+	if os.Getenv("OMAMAC_NO_KEYCHAIN") == "1" {
+		return &memSecrets{items: map[string][]byte{}}
+	}
+	return mygo.Secrets.Service(keychainService)
+}
 
 // CredentialMeta describes a secret stored in the central OmaMac Vault.
 // The secret Value itself is stored in the macOS Keychain (secrets.go) – in the 0600 vault file

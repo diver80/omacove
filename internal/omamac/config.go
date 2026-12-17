@@ -71,6 +71,18 @@ type Config struct {
 	DefaultPanelType    string `json:"default_panel_type"` // "native", "html", or "both"
 	OnboardingDismissed bool   `json:"onboarding_dismissed"`
 
+	// Theme colors the widgets (theme.go): an Omarchy theme's id, or "omarchy" to follow
+	// Omarchy's current theme (Linux). Empty is DefaultTheme.
+	Theme string `json:"theme,omitempty"`
+	// TrustWidgetFolder runs widgets changed in the folder at once, as Übersicht does,
+	// instead of waiting for the user's OK in OmaMac.
+	TrustWidgetFolder bool `json:"trust_widget_folder,omitempty"`
+	// SidebarMode is when the widget sidebar at the right edge of the main display shows:
+	// SidebarAuto (the pointer at the edge), SidebarAlways, SidebarHotkey or SidebarOff.
+	SidebarMode string `json:"sidebar_mode,omitempty"`
+	// SidebarShortcut shows and hides the sidebar.
+	SidebarShortcut string `json:"sidebar_shortcut,omitempty"`
+
 	// AIRunView is what the dialog shows while the AI works: AIRunViewLog or AIRunViewProgress.
 	AIRunView string `json:"ai_run_view,omitempty"`
 	// AIOutputRaw shows the AI's answer as indented JSON instead of tables.
@@ -136,6 +148,8 @@ func DefaultConfig() *Config {
 		ClaudeAPIKey:         os.Getenv("ANTHROPIC_API_KEY"),
 		ClaudeCLIPath:        claudeBin,
 		LauncherShortcut:     "Alt+Space",
+		SidebarMode:          SidebarAuto,
+		SidebarShortcut:      "Ctrl+Alt+W",
 		PanelsDir:            filepath.Join(DefaultConfigDir(), "panels"),
 		DefaultPanelType:     "native",
 	}
@@ -197,6 +211,14 @@ func (c *Config) Normalize() {
 	}
 	if c.PanelsDir == "" {
 		c.PanelsDir = def.PanelsDir
+	}
+	switch c.SidebarMode {
+	case SidebarAuto, SidebarAlways, SidebarHotkey, SidebarOff:
+	default:
+		c.SidebarMode = def.SidebarMode
+	}
+	if c.SidebarShortcut == "" {
+		c.SidebarShortcut = def.SidebarShortcut
 	}
 	if c.DefaultPanelType == "" {
 		c.DefaultPanelType = "native"

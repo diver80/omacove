@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"strings"
 	"sync"
 
@@ -26,7 +27,47 @@ type secretBackend interface {
 	Set(key string, value []byte) error
 }
 
-var secretStore = &secretBlob{backend: mygo.Secrets.Service(secretsService)}
+var secretStore = &secretBlob{backend: systemSecrets()}
+
+// systemSecrets is the Keychain – or, with OMAMAC_NO_KEYCHAIN=1 (development builds, test
+// runs with their own -config), a store in memory: an unsigned build would make macOS ask
+// for the login password on every start, and a test run must not touch the real item.
+func systemSecrets() secretBackend {
+	if os.Getenv("OMAMAC_NO_KEYCHAIN") == "1" {
+		return &memSecrets{items: map[string][]byte{}}
+	}
+	return mygo.Secrets.Service(secretsService)
+}
+
+// memSecrets stands in for the Keychain in tests and OMAMAC_NO_KEYCHAIN runs.
+type memSecrets struct {
+	items map[string][]byte
+	fail  error
+}
+
+func (m *memSecrets) Get(key string) ([]byte, error) {
+	if m.fail != nil {
+		return nil, m.fail
+	}
+	v, ok := m.items[key]
+	if !ok {
+		return nil, mygo.ErrSecretNotFound
+	}
+	return v, nil
+}
+
+func (m *memSecrets) Set(key string, value []byte) error {
+	if m.fail != nil {
+		return m.fail
+	}
+	m.items[key] = append([]byte(nil), value...)
+	return nil
+}
+
+func (m *memSecrets) Delete(key string) error {
+	delete(m.items, key)
+	return nil
+}
 
 type secretBlob struct {
 	mu      sync.Mutex
