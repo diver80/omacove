@@ -18,7 +18,7 @@ import (
 func main() {
 	configPath := flag.String("config", omamac.DefaultConfigPath(), "path of the OmaMac configuration file (~/.config/omamac/config.json)")
 	startWalOnly := flag.Bool("wal", false, "open the launcher right at the start")
-	checkFile := flag.String("check", "", "check a panel JSON file (the same as: omamac check <file>)")
+	checkFile := flag.String("check", "", "check a widget file (the same as: omamac check <file>.jsx)")
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(), "OmaMac – menu bar panels, launcher and agents.\n\nFlags:\n")
 		flag.PrintDefaults()
@@ -54,6 +54,9 @@ func main() {
 	}
 
 	omamac.InitLanguage(appState.Config.Language)
+
+	// JSX widgets: the omamac:// pages and the bridge they call (before any window).
+	omamac.InstallWidgetEngine(appState)
 
 	// .omamac files opened from Finder (see fileAssociations in mygo.json) go to the import
 	mygo.App.OnOpenFile(func(path string) { appState.OpenImportFile(path) })

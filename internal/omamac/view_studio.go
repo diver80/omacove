@@ -92,7 +92,7 @@ func (a *App) renderTopBar(c *ui.Context) {
 		if ui.Button(c.Key("hdr-help-btn"), "?").Tooltip(T("Kurzanleitung")).Clicked() {
 			a.showHelpModal = true
 		}
-		if ui.PrimaryButton(c.Key("hdr-new-panel"), T("+ Neues Panel")).Disabled(a.busy).Clicked() {
+		if ui.PrimaryButton(c.Key("hdr-new-panel"), T("+ Neues Widget")).Disabled(a.busy).Clicked() {
 			a.openCreate("")
 		}
 	})
@@ -107,16 +107,16 @@ var studioTabIDs = map[StudioTab]string{
 
 func (a *App) renderStudioSidebar(c *ui.Context) {
 	t := c.Theme()
-	enabledCnt, _ := a.countEnabledPanels()
+	_, floatingCnt := a.countEnabledPanels()
 	sel := studioTabIDs[a.activeTab]
 
 	ui.Column(c).Width(200).FillHeight().Background(t.Surface).Children(func() {
 		if ui.Sidebar(c.Key("nav"), &sel, func() {
 			ui.SidebarItem(c, "dashboard", nil, "Dashboard")
-			ui.SidebarItem(c, "panels", nil, "Panels").Children(func() {
-				ui.Badge(c, fmt.Sprintf("%d/%d", enabledCnt, len(a.panels)))
+			ui.SidebarItem(c, "panels", nil, "Widgets").Children(func() {
+				ui.Badge(c, fmt.Sprint(len(a.panels))).Tooltip(fmt.Sprintf(T("%d auf dem Desktop"), floatingCnt))
 			})
-			ui.SidebarItem(c, "store", nil, T("Vorlagen"))
+			ui.SidebarItem(c, "store", nil, T("Galerie"))
 			ui.SidebarItem(c, "settings", nil, T("Einstellungen"))
 		}).FillWidth().Grow(1).Changed() {
 			for tab, id := range studioTabIDs {
@@ -151,11 +151,11 @@ func (a *App) renderHelpModal(c *ui.Context) {
 		ui.Column(c).Width(520).Gap(14).Children(func() {
 			ui.Text(c, T("So funktioniert OmaMac")).FontSize(18).Bold()
 			steps := []struct{ title, text string }{
-				{"Dashboard", T("Alle Panels als Kacheln in einem Fenster, unten die Leiste für Apps und KI. Im Vollbild ein eigener Space – mit drei Fingern hinwischen.")},
-				{"Panels", T("Der Schalter „Menüleiste“ zeigt ein Panel oben rechts in der Menüleiste, „Widget“ legt es schwebend auf den Desktop, „Dashboard“ zeigt es als Kachel.")},
-				{T("Neues Panel"), T("Beschreibe in einem Satz, was angezeigt werden soll. Die KI baut daraus Panel und Abfrage-Skript – auch Anpassungen gehen per Satz.")},
-				{T("Ohne KI im Betrieb"), T("Danach aktualisieren sich Panels lokal per Skript. Dabei wird keine KI genutzt und es fallen keine Tokens an.")},
-				{T("Schnellstart ") + shortcutLabel(a.Config.LauncherShortcut), T("Apps starten, Fenster anordnen und Panels schalten – von überall.")},
+				{"Widgets", T("Jedes Widget ist eine .jsx-Datei im Widget-Ordner (Übersicht-Format). Es zeigt sich auf dem Desktop, im Dashboard und – wenn du willst – in der Menüleiste. Mit ⌥ gedrückt ziehst du es auf dem Desktop an seinen Platz.")},
+				{T("Neues Widget"), T("Beschreibe in einem Satz, was du sehen willst. Die KI schreibt das Widget, prüft es und legt es ab – auch Änderungen gehen per Satz. Oder du öffnest den Code und speicherst: OmaMac lädt sofort neu.")},
+				{T("Ohne KI im Betrieb"), T("Danach laufen Widgets lokal mit ihrem eigenen Befehl. Dabei wird keine KI genutzt und es fallen keine Tokens an.")},
+				{"Dashboard", T("Alle Widgets als Kacheln in einem Fenster, unten die Leiste für Apps und KI. Im Vollbild ein eigener Space – mit drei Fingern hinwischen.")},
+				{T("Schnellstart ") + shortcutLabel(a.Config.LauncherShortcut), T("Apps starten, Fenster anordnen und Widgets schalten – von überall.")},
 				{T("Tresor"), T("Suchbegriffe und Tokens liegen im Schlüsselbund. Die KI sieht nur den Namen der Variable.")},
 			}
 			for i, s := range steps {
@@ -212,8 +212,8 @@ func (a *App) renderSidebarRail(c *ui.Context) {
 		glyph, label string
 	}{
 		{TabDashboard, "▦", "Dashboard"},
-		{TabOverview, "☷", "Panels"},
-		{TabStore, "✦", T("Vorlagen")},
+		{TabOverview, "☷", "Widgets"},
+		{TabStore, "✦", T("Galerie")},
 		{TabSettings, "⚙", T("Einstellungen")},
 	}
 	ui.Column(c).Width(52).FillHeight().Background(t.Surface).Padding(10, 6).Gap(4).AlignItems(ui.Center).Children(func() {

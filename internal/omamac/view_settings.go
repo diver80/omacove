@@ -29,6 +29,7 @@ func (a *App) renderTabSettings(c *ui.Context) {
 			if twoCols {
 				ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Start).Children(func() {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(16).Children(func() {
+						a.renderWidgetSettings(c)
 						a.renderAISettings(c)
 						a.renderLauncherSettings(c)
 						a.renderGeneralSettings(c)
@@ -39,6 +40,7 @@ func (a *App) renderTabSettings(c *ui.Context) {
 					})
 				})
 			} else {
+				a.renderWidgetSettings(c)
 				a.renderAISettings(c)
 				a.renderJiraSettings(c)
 				a.renderVaultSettings(c)
@@ -61,7 +63,7 @@ func (a *App) renderJiraSettings(c *ui.Context) {
 func (a *App) renderAISettings(c *ui.Context) {
 	t := c.Theme()
 	section(c, "cfg-ai", T("KI-Anbieter"),
-		T("Die KI wird nur beim Erstellen und Anpassen von Panels genutzt. Im laufenden Betrieb aktualisieren sich Panels lokal per Skript – ohne KI."),
+		T("Die KI wird nur beim Erstellen und Ändern von Widgets genutzt. Im laufenden Betrieb laufen Widgets lokal mit ihrem eigenen Befehl – ohne KI."),
 		func() {
 			changed := false
 			ui.Row(c).Children(func() {
@@ -174,7 +176,7 @@ func (a *App) renderAntigravityStatusField(c *ui.Context) {
 func (a *App) renderVaultSettings(c *ui.Context) {
 	t := c.Theme()
 	section(c, "cfg-vault", T("Tresor"),
-		T("Suchbegriffe und Tokens liegen im macOS-Schlüsselbund. Panels erhalten sie als Umgebungsvariable – die KI sieht nur den Namen, nie den Wert."),
+		T("Suchbegriffe und Tokens liegen im macOS-Schlüsselbund. Widgets erhalten sie als Umgebungsvariable – die KI sieht nur den Namen, nie den Wert."),
 		func() {
 			if a.Vault != nil {
 				storageNote(c, a.Vault.StorageErr, T("Werte"), "vault.json")
@@ -306,16 +308,108 @@ func (a *App) renderLauncherSettings(c *ui.Context) {
 						})
 					})
 				}
-				ui.Field(c, T("Panel-Ordner"), func() {
+			})
+		})
+}
+
+// renderWidgetSettings: the widgets' look (the theme) and folder.
+func (a *App) renderWidgetSettings(c *ui.Context) {
+	t := c.Theme()
+	section(c, "cfg-widgets", "Widgets", "", func() {
+		ui.Form(c, func() {
+			ui.Field(c, "Theme", func() {
+				ui.Column(c).Gap(4).Children(func() {
+					ids, names := themeChoices()
+					want := a.Config.Theme
+					if want == "" {
+						want = DefaultTheme
+						if goos == "linux" {
+							want = ThemeOmarchy
+						}
+					}
+					cur := names[0]
+					for i, id := range ids {
+						if id == want {
+							cur = names[i]
+						}
+					}
+					if ui.Select(c.Key("cfg-theme"), &cur, names).Width(240).Changed() {
+						for i, n := range names {
+							if n == cur {
+								a.Config.Theme = ids[i]
+							}
+						}
+						_ = SaveConfig(a.ConfigPath, a.Config)
+						a.reloadWidgetPages()
+					}
+					ui.Text(c, T("Farben der Widgets: sie nutzen var(--bg), var(--fg), var(--accent) … und folgen dem Theme.")).
+						FontSize(11.5).TextColor(t.TextMuted)
+				})
+			})
+			ui.Field(c, T("Seitenleiste"), func() {
+				ui.Column(c).Gap(6).Children(func() {
+					modes := []string{SidebarAuto, SidebarAlways, SidebarHotkey, SidebarOff}
+					names := []string{T("Automatisch – an den rechten Rand zeigen"), T("Immer sichtbar"), T("Nur per Tastenkürzel"), T("Aus")}
+					cur := names[0]
+					for i, m := range modes {
+						if m == a.Config.SidebarMode {
+							cur = names[i]
+						}
+					}
+					if ui.Select(c.Key("cfg-sidebar"), &cur, names).Width(300).Changed() {
+						for i, n := range names {
+							if n == cur {
+								a.Config.SidebarMode = modes[i]
+							}
+						}
+						_ = SaveConfig(a.ConfigPath, a.Config)
+						a.closeSidebar() // its page and visibility follow the mode
+						a.syncAllPanelRuntimes()
+					}
+					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+						if a.sidebarShortcutText == "" {
+							a.sidebarShortcutText = a.Config.SidebarShortcut
+						}
+						if ui.TextInput(c.Key("cfg-sidebar-shortcut"), &a.sidebarShortcutText).Placeholder("Ctrl+Alt+W").Width(160).Submitted() {
+							next := strings.TrimSpace(a.sidebarShortcutText)
+							if next != "" && next != a.Config.SidebarShortcut {
+								a.Config.SidebarShortcut = next
+								_ = SaveConfig(a.ConfigPath, a.Config)
+								a.syncSidebarShortcut()
+								if a.sidebar != nil && a.sidebar.shortcut == next {
+									a.toast(T("Seitenleiste: ") + shortcutLabel(next))
+								} else {
+									a.toast(T("⚠️ Kürzel „") + next + T("“ ließ sich nicht registrieren"))
+								}
+							}
+						}
+						ui.Text(c, T("Kürzel zum Ein- und Ausblenden, mit Enter übernehmen")).FontSize(11.5).TextColor(t.TextMuted)
+					})
+					ui.Text(c, T("Ein Icon pro Widget am rechten Rand des Hauptbildschirms; ein Klick öffnet das Widget daneben. Welche Widgets: Spalte „Seite“ in der Widget-Liste.")).
+						FontSize(11.5).TextColor(t.TextMuted)
+				})
+			})
+			ui.Field(c, T("Widget-Ordner"), func() {
+				ui.Column(c).Gap(6).FillWidth().Children(func() {
 					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, a.Config.PanelsDir).FontSize(12).Grow(1).MinWidth(0).SingleLine()
 						if ui.Button(c.Key("cfg-panels-dir"), T("Im Finder zeigen")).Clicked() {
 							mygo.Shell.ShowItemInFolder(filepath.Join(a.Config.PanelsDir, "AGENTS.md"))
 						}
 					})
+					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+						if ui.Switch(c.Key("cfg-trust-folder"), &a.Config.TrustWidgetFolder).Changed() {
+							_ = SaveConfig(a.ConfigPath, a.Config)
+							a.syncAllPanelRuntimes()
+						}
+						ui.Text(c, T("Geänderte Widgets ohne Rückfrage ausführen")).FontSize(12.5)
+					})
+					ui.Text(c, T("Aus: Code, den ein Agent oder Editor außerhalb von OmaMac schreibt, läuft erst nach deiner Freigabe. An: wie bei Übersicht läuft jede gespeicherte Datei sofort.")).
+						FontSize(11.5).TextColor(t.TextMuted)
 				})
 			})
 		})
+	})
 }
 
 func (a *App) renderGeneralSettings(c *ui.Context) {

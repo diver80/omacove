@@ -7,39 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo"
 )
-
-// memSecrets stands in for the Keychain in tests: they never touch the user's Keychain.
-type memSecrets struct {
-	items map[string][]byte
-	fail  error
-}
-
-func (m *memSecrets) Get(key string) ([]byte, error) {
-	if m.fail != nil {
-		return nil, m.fail
-	}
-	v, ok := m.items[key]
-	if !ok {
-		return nil, mygo.ErrSecretNotFound
-	}
-	return v, nil
-}
-
-func (m *memSecrets) Set(key string, value []byte) error {
-	if m.fail != nil {
-		return m.fail
-	}
-	m.items[key] = append([]byte(nil), value...)
-	return nil
-}
-
-func (m *memSecrets) Delete(key string) error {
-	delete(m.items, key)
-	return nil
-}
 
 func useMemSecrets(t *testing.T) *memSecrets {
 	m := &memSecrets{items: map[string][]byte{}}
@@ -52,6 +20,13 @@ func useMemSecrets(t *testing.T) *memSecrets {
 }
 
 func TestMain(m *testing.M) {
+	// Every test runs in its own HOME: a config without panels_dir, say, must never reach
+	// the user's ~/.config/omamac (an old test once converted the real widget folder).
+	home, err := os.MkdirTemp("", "omamac-test-home")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("HOME", home)
 	useMemSecrets(nil) // the default for every test
 	setLogPath("")     // tests never write to the user's log
 	legacyVaultItems = &memSecrets{items: map[string][]byte{}}
@@ -60,7 +35,9 @@ func TestMain(m *testing.M) {
 		return nil, errors.New("no agy in tests")
 	}
 	antigravityInstalled = func() bool { return false } // the same sizes on every machine
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
 }
 
 // Tokens and vault values from the files of earlier versions move into ONE Keychain item.

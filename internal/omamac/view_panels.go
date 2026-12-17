@@ -3,6 +3,7 @@ package omamac
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -14,6 +15,7 @@ const (
 	trayColWidth   = 50
 	widgetColWidth = 50
 	dashColWidth   = 44
+	sideColWidth   = 44
 )
 
 // renderTabOverview is the main view: the panels on the left, one line each with
@@ -23,8 +25,8 @@ func (a *App) renderTabOverview(c *ui.Context) {
 
 	ui.Row(c).Grow(1).MinHeight(0).FillWidth().Padding(20).Gap(20).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Gap(14).Children(func() {
-			pageHeader(c, "Panels",
-				fmt.Sprintf(T("%d von %d in der Menüleiste · %d als Widget · %d auf dem Dashboard"), enabledCnt, len(a.panels), floatingCnt, len(a.dashboardPanels())),
+			pageHeader(c, "Widgets",
+				fmt.Sprintf(T("%d in der Seitenleiste · %d auf dem Desktop · %d in der Menüleiste · %d auf dem Dashboard"), len(a.sidebarPanels()), floatingCnt, enabledCnt, len(a.dashboardPanels())),
 				func() {
 					ui.Button(c.Key("ov-more"), "⋯").Tooltip(T("Weitere Aktionen")).Menu(func(m *ui.Menu) {
 						if m.Item(T("Alle in der Menüleiste zeigen")).Chosen() {
@@ -38,10 +40,14 @@ func (a *App) renderTabOverview(c *ui.Context) {
 							a.refreshAllNow()
 						}
 						m.Separator()
-						if m.Item(T("Eigene Panels teilen …")).Chosen() {
+						if m.Item(T("Widget-Ordner im Finder zeigen")).Chosen() {
+							openPath(a.Config.PanelsDir, false)
+						}
+						m.Separator()
+						if m.Item(T("Eigene Widgets teilen …")).Chosen() {
 							a.openExport(a.panels)
 						}
-						if m.Item(T("Panels importieren …")).Chosen() {
+						if m.Item(T("Widgets importieren …")).Chosen() {
 							a.pickImportFile()
 						}
 						if m.Item(T("Aus Zwischenablage importieren")).Chosen() {
@@ -90,15 +96,18 @@ func (a *App) renderPanelList(c *ui.Context, prefix string, selectable bool) {
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Gap(6).Children(func() {
 		if selectable && len(a.panels) > 4 {
 			ui.SearchField(c.Key(prefix+"-filter"), &a.panelFilter).
-				Placeholder(T("Panels filtern …")).FillWidth()
+				Placeholder(T("Widgets filtern …")).FillWidth()
 		}
 		ui.Row(c).FillWidth().Padding(0, 12).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Row(c).Grow(1)
-			fixedCell(c, trayColWidth, func() {
-				ui.Text(c, T("Leiste")).FontSize(10.5).TextColor(t.TextMuted).Tooltip(T("Menüleiste"))
+			fixedCell(c, sideColWidth, func() {
+				ui.Text(c, T("Seite")).FontSize(10.5).TextColor(t.TextMuted).Tooltip(T("Seitenleiste am rechten Bildschirmrand"))
 			})
 			fixedCell(c, widgetColWidth, func() {
-				ui.Text(c, "Widget").FontSize(10.5).TextColor(t.TextMuted)
+				ui.Text(c, "Desktop").FontSize(10.5).TextColor(t.TextMuted)
+			})
+			fixedCell(c, trayColWidth, func() {
+				ui.Text(c, T("Menü")).FontSize(10.5).TextColor(t.TextMuted).Tooltip(T("Menüleiste"))
 			})
 			fixedCell(c, dashColWidth, func() {
 				ui.Text(c, "Dash").FontSize(10.5).TextColor(t.TextMuted).Tooltip("Dashboard")
@@ -108,7 +117,7 @@ func (a *App) renderPanelList(c *ui.Context, prefix string, selectable bool) {
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
 				if len(panels) == 0 && strings.TrimSpace(a.panelFilter) != "" {
 					ui.Column(c).FillWidth().Padding(24).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, T("Kein Panel passt zum Filter.")).FontSize(12).TextColor(t.TextMuted)
+						ui.Text(c, T("Kein Widget passt zum Filter.")).FontSize(12).TextColor(t.TextMuted)
 						if ui.Button(c.Key(prefix+"-filter-reset"), T("Filter zurücksetzen")).Clicked() {
 							a.panelFilter = ""
 						}
@@ -175,22 +184,34 @@ func (a *App) renderPanelRow(c *ui.Context, prefix string, p *PanelSpec, selecta
 				}
 			})
 		})
+		fixedCell(c, sideColWidth, func() {
+			on := inSidebar(p)
+			if compactTogglePill(c, prefix+"-sw-side-"+p.ID, on, "▐", T("In der Seitenleiste anzeigen")) {
+				next := !on
+				p.Sidebar = &next
+				msg := fmt.Sprintf(T("„%s“ aus der Seitenleiste genommen"), p.Title)
+				if next {
+					msg = fmt.Sprintf(T("„%s“ in der Seitenleiste"), p.Title)
+				}
+				a.persistPanelToggle(p, msg)
+			}
+		})
+		fixedCell(c, widgetColWidth, func() {
+			if compactTogglePill(c, prefix+"-sw-float-"+p.ID, p.PinnedFloating, "❐", T("Auf dem Desktop anzeigen")) {
+				p.PinnedFloating = !p.PinnedFloating
+				msg := fmt.Sprintf(T("„%s“ vom Desktop genommen"), p.Title)
+				if p.PinnedFloating {
+					msg = fmt.Sprintf(T("„%s“ auf dem Desktop"), p.Title)
+				}
+				a.persistPanelToggle(p, msg)
+			}
+		})
 		fixedCell(c, trayColWidth, func() {
 			if compactTogglePill(c, prefix+"-sw-tray-"+p.ID, p.Enabled, "⌃", T("In der Menüleiste anzeigen")) {
 				p.Enabled = !p.Enabled
 				msg := T("„") + p.Title + T("“ aus der Menüleiste genommen")
 				if p.Enabled {
 					msg = T("„") + p.Title + T("“ in der Menüleiste")
-				}
-				a.persistPanelToggle(p, msg)
-			}
-		})
-		fixedCell(c, widgetColWidth, func() {
-			if compactTogglePill(c, prefix+"-sw-float-"+p.ID, p.PinnedFloating, "❐", T("Als schwebendes Widget auf dem Desktop")) {
-				p.PinnedFloating = !p.PinnedFloating
-				msg := T("Widget „") + p.Title + T("“ ausgeblendet")
-				if p.PinnedFloating {
-					msg = T("„") + p.Title + T("“ als Widget auf dem Desktop")
 				}
 				a.persistPanelToggle(p, msg)
 			}
@@ -228,6 +249,16 @@ func (a *App) htmlPreviewView(p *PanelSpec) *mygo.WebView {
 		return a.previewWeb.view
 	}
 	a.dropPreviewWeb()
+	if p.Type == PanelTypeJSX {
+		wv, err := a.studioWin.NewWebView(mygo.WebViewOptions{Transparent: true, URL: widgetURL(p.ID, "preview", shortKey(key))})
+		if err != nil {
+			logf("app", "%s: no preview web view: %v", p.ID, err)
+			return nil
+		}
+		a.previewWeb = &dashWeb{view: wv, key: key}
+		a.previewWebID = p.ID
+		return wv
+	}
 	wv, err := a.studioWin.NewWebView(mygo.WebViewOptions{Transparent: true})
 	if err != nil {
 		logf("app", "%s: no preview web view: %v", p.ID, err)
@@ -258,11 +289,11 @@ func (a *App) renderPanelDetail(c *ui.Context) {
 		if sel == nil {
 			a.dropPreviewWeb()
 			ui.Column(c).Grow(1).FillWidth().Radius(10).Border(1, t.Border).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, T("Wähle links ein Panel aus.")).TextColor(t.TextMuted)
+				ui.Text(c, T("Wähle links ein Widget aus.")).TextColor(t.TextMuted)
 			})
 			return
 		}
-		if sel.Type != PanelTypeHTML {
+		if sel.Type != PanelTypeHTML && sel.Type != PanelTypeJSX {
 			a.dropPreviewWeb()
 		}
 
@@ -273,7 +304,15 @@ func (a *App) renderPanelDetail(c *ui.Context) {
 				}
 
 				// The preview shows the panel as it opens from the menu bar (or its HTML WebView).
-				ui.Column(c.Key("detail-preview")).FillWidth().Height(270).Radius(10).Border(1, t.Border).Background(t.Surface).Clip().Children(func() {
+				ui.Column(c.Key("detail-preview")).FillWidth().Height(300).Radius(10).Border(1, t.Border).Background(t.Surface).Clip().Children(func() {
+					if sel.Type == PanelTypeJSX {
+						if wv := a.htmlPreviewView(sel); wv != nil {
+							ui.WebView(c, wv).Grow(1)
+							return
+						}
+						a.renderWidgetFallback(c, sel)
+						return
+					}
 					if sel.Type == PanelTypeHTML && a.desktop {
 						ui.Row(c).FillWidth().Padding(6, 10).AlignItems(ui.Center).Gap(8).Children(func() {
 							ui.Text(c, sel.Icon+" "+T(sel.Title)).FontSize(12).Bold().SingleLine().Grow(1).MinWidth(0)
@@ -300,8 +339,13 @@ func (a *App) renderPanelDetail(c *ui.Context) {
 							a.OpenFullJiraBoardWindow(sel)
 						}
 					}
+					if sel.Type == PanelTypeJSX {
+						if ui.Button(c.Key("detail-code"), T("Code öffnen")).Tooltip(T("Öffnet die .jsx-Datei im Editor – gespeichert wird sofort neu geladen")).Clicked() {
+							a.openWidgetCode(sel)
+						}
+					}
 					if sel.Enabled {
-						if ui.Button(c.Key("detail-popover"), T("Popover öffnen")).Tooltip(T("Öffnet das Panel wie aus der Menüleiste")).Clicked() {
+						if ui.Button(c.Key("detail-popover"), T("Popover öffnen")).Tooltip(T("Öffnet es wie aus der Menüleiste")).Clicked() {
 							a.togglePanelFlyout(sel.ID)
 						}
 					}
@@ -323,12 +367,12 @@ func (a *App) renderPanelDetail(c *ui.Context) {
 				del := ui.ButtonBase(c.Key("detail-delete-"+sel.ID)).Cursor(ui.CursorPointer).Padding(2, 4)
 				hovered := del.Hovered()
 				del.Children(func() {
-					txt := ui.Text(c, T("Panel löschen …")).FontSize(11.5).TextColor(t.Danger.Alpha(0.8))
+					txt := ui.Text(c, T("Löschen …")).FontSize(11.5).TextColor(t.Danger.Alpha(0.8))
 					if hovered {
 						txt.TextColor(t.Danger)
 					}
 				})
-				if del.Tooltip(T("Löscht das Panel nach einer Rückfrage (⌘⌫)")).Clicked() {
+				if del.Tooltip(T("Löscht es nach einer Rückfrage (⌘⌫)")).Clicked() {
 					a.askDeletePanel(sel)
 				}
 			})
@@ -343,7 +387,7 @@ func (a *App) renderPanelRefine(c *ui.Context, sel *PanelSpec) {
 		ui.Column(c.Key("module-cfg")).FillWidth().Padding(12, 14).Radius(10).Border(1, t.Border).Background(t.Surface).Gap(8).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 				ui.Text(c, T("Konfiguration")).FontSize(13).Bold().Grow(1)
-				if ui.Button(c.Key("module-dup"), T("Duplizieren")).Tooltip(T("Ein weiteres Panel dieses Moduls mit eigenen Einstellungen")).Clicked() {
+				if ui.Button(c.Key("module-dup"), T("Duplizieren")).Tooltip(T("Noch einmal, mit eigenen Einstellungen")).Clicked() {
 					a.duplicatePanel(sel)
 				}
 			})
@@ -366,7 +410,7 @@ func (a *App) renderPanelRefine(c *ui.Context, sel *PanelSpec) {
 	box.Children(func() {
 		ui.Text(c, T("Mit KI anpassen")).FontSize(13).Bold()
 		submit := ui.TextArea(c.Key("refine-prompt-"+sel.ID), &a.prompt2Text).
-			Placeholder(T("z. B. „Färbe den Status rot, wenn der Preis unter 400 € fällt“")).
+			Placeholder(T("z. B. „Zeig zusätzlich die Temperatur, rot ab 80 °C“")).
 			Height(56).FillWidth().
 			OnPaste(func(text string) bool { return text == "" && a.pasteImage(&a.refineImages) }).
 			Shortcut(ui.Cmd, ui.KeyEnter)
@@ -420,7 +464,14 @@ func (a *App) panelMenuItems(m *ui.Menu, p *PanelSpec) {
 	if m.Item(T("Umbenennen …")).Chosen() {
 		a.openRename(p)
 	}
-	if !p.IsBuiltin && m.Item(T("Befehl & Intervall …")).Chosen() {
+	if p.Type == PanelTypeJSX {
+		if m.Item(T("Code öffnen")).Chosen() {
+			a.openWidgetCode(p)
+		}
+		if m.Item(T("Im Finder zeigen")).Chosen() {
+			openPath(filepath.Join(a.Config.PanelsDir, p.ID+WidgetExt), true)
+		}
+	} else if !p.IsBuiltin && m.Item(T("Befehl & Intervall …")).Chosen() {
 		a.openEditCommand(p)
 	}
 	notifyLabel := T("Bei Statuswechsel benachrichtigen")
@@ -451,12 +502,14 @@ func (a *App) panelMenuItems(m *ui.Menu, p *PanelSpec) {
 		}
 		return
 	}
-	label := T("Als HTML-Ansicht darstellen")
-	if p.Type == PanelTypeHTML {
-		label = T("Als native Ansicht darstellen")
-	}
-	if m.Item(label).Chosen() {
-		a.togglePanelType(p)
+	if p.Type != PanelTypeJSX {
+		label := T("Als HTML-Ansicht darstellen")
+		if p.Type == PanelTypeHTML {
+			label = T("Als native Ansicht darstellen")
+		}
+		if m.Item(label).Chosen() {
+			a.togglePanelType(p)
+		}
 	}
 	m.Separator()
 	if m.Item(T("Löschen …")).Shortcut(ui.Cmd, ui.KeyBackspace).Chosen() {
@@ -474,11 +527,11 @@ func (a *App) askDeletePanel(p *PanelSpec) {
 }
 
 func (a *App) renderDeleteConfirm(c *ui.Context) {
-	title := T("Panel löschen?")
+	title := T("Löschen?")
 	if p := a.findPanel(a.confirmDeleteID); p != nil {
 		title = fmt.Sprintf(T("„%s“ löschen?"), p.Title)
 	}
-	if ui.AlertDialog(c, &a.confirmDelete, title, T("Das Panel und sein Abfrage-Skript werden entfernt."), T("Abbrechen"), T("Löschen")) == 1 {
+	if ui.AlertDialog(c, &a.confirmDelete, title, T("Das Widget und seine Datei werden entfernt."), T("Abbrechen"), T("Löschen")) == 1 {
 		a.deletePanel(a.confirmDeleteID)
 	}
 }
@@ -701,6 +754,9 @@ func (a *App) restorePromptSnapshot(p *PanelSpec, step PromptStep) {
 		return
 	}
 	p.RestoreSnapshot(step.Snapshot)
+	if p.Type == PanelTypeJSX {
+		applyStaticMeta(a.Config.PanelsDir, p)
+	}
 	a.approved.allow(p)
 	_ = SavePanel(a.Config.PanelsDir, p)
 	if rt, ok := a.runtimes[p.ID]; ok && rt.flyout != nil && !rt.flyout.IsDestroyed() {

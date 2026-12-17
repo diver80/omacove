@@ -397,75 +397,46 @@ func writeIfChanged(path string, data []byte, mode os.FileMode) error {
 	return os.WriteFile(path, data, mode)
 }
 
-// agentsMarkdown is AGENTS.md: what a coding agent needs to write OmaMac panels.
+// agentsMarkdown is AGENTS.md: what a coding agent needs to write OmaMac widgets.
 func (a *App) agentsMarkdown() string {
 	vars := strings.TrimSpace(credentialCatalogText(a.Vault, a.Jira))
 	lang := "German"
 	if Language() == "en" {
 		lang = "English"
 	}
-	return fmt.Sprintf(`# OmaMac panels
+	return fmt.Sprintf(`# OmaMac widgets
 
-This folder holds the panels of OmaMac, a macOS menu bar app. Each `+"`*.json`"+` file is one
-panel, and the file name is its id. OmaMac watches the folder: a file you write shows up
-in the app right away. OmaMac %s wrote this file and rewrites it when it starts an agent
-here, so changes to it are lost.
+This folder holds the widgets of OmaMac, a macOS desktop and menu bar app. Each `+"`*.jsx`"+` file
+is one widget (Übersicht's format), and the file name is its id. OmaMac watches the folder:
+a file you write shows up in the app right away, and a change reloads it at once. OmaMac %s
+wrote this file and rewrites it when it starts an agent here, so changes to it are lost.
 
 ## Rules
 
 - Work only in this folder. Never read files outside it: `+"`../config.json`"+`, the vault and
-  the Jira settings there hold secrets.
-- Never put a secret value into a panel. Use the variables below: OmaMac sets them when
+  the Jira settings there hold secrets. Leave the `+"`.omamac/`"+` folder alone: it is OmaMac's state.
+- Never put a secret value into a widget. Use the variables below: OmaMac sets them when
   the command runs. Never print their values (no `+"`echo $TOKEN`"+`, no `+"`env`"+`).
-- A new panel arrives switched off, and a new or changed command does not run until the
-  user allows it in OmaMac. Tell the user to check the panel there and switch it on.
-- Run `+"`omamac check <id>.json`"+` after every change and fix what it reports. It runs the
-  command with the variables it names, so try an API through a panel's command and check it.
+- A new widget shows up on OmaMac's dashboard; a new or changed command does not run
+  until the user allows it in OmaMac. Tell the user to check the widget there.
+- Run `+"`omamac check <id>.jsx`"+` after every change and fix what it reports. It compiles the
+  widget, runs its command once with the variables and renders it.
 - Started by OmaMac in the background, you may only edit files in this folder and run
   `+"`omamac`"+` commands: no other shell commands, no web tools. Nobody can answer questions while
   you work, so decide sensibly, and say what you assumed in your final answer.
-- Write the panel's texts (title, labels, badge) in %s.
+- Write the widget's texts (title, labels, menu bar text) in %s.
 
-## A panel
-
-`+"```json"+`
-{
-  "title": "Docker",
-  "subtitle": "Running containers",
-  "icon": "🐳",
-  "type": "native",
-  "refresh_seconds": 60,
-  "requires_brew": ["jq"],
-  "command": "docker ps --format json | jq -s '{badge_text: \"\\(length) up\", status: \"ok\", rows: [.[] | {left: .Names, right: .Status, status: \"ok\"}]}'",
-  "actions": [{"label": "Open Docker", "command": "open -a Docker", "style": "primary"}]
-}
-`+"```"+`
-
-- `+"`command`"+` runs in `+"`/bin/zsh -c`"+` with the user's environment and the variables below,
-  every `+"`refresh_seconds`"+` (15 at least). It is stopped after %d seconds. It prints ONE JSON
-  object to stdout:
-  `+"`{\"badge_text\": \"…\", \"status\": \"ok|warn|crit|info\", \"subtitle\": \"…\", \"metrics\": […], \"rows\": […]}`"+`.
-  `+"`badge_text`"+` is the text in the menu bar: keep it short. Lines `+"`BADGE=…`"+`, `+"`STATUS=…`"+` and
-  `+"`KEY=VALUE`"+` (a row each) work too.
-- On an error, write it to stderr and exit non-zero: OmaMac shows the panel as failed and logs it.
-- `+"`metrics`"+`: `+"`label`, `value`, `unit`, `status`, `progress`"+` (0–100). `+"`rows`"+`: `+"`left`, `right`, `badge`, `status`, `url`"+`.
-- `+"`actions`"+`: buttons, each with `+"`label`"+` and a `+"`command`"+` or `+"`url`"+`; `+"`style`"+` is `+"`primary`, `danger` or `default`"+`.
-- `+"`type: \"html\"`"+` panels have a self-contained page in `+"`html`"+`; it gets the panel with its
-  data in `+"`window.onOmaMacUpdate = function (panel) { … }`"+`.
-- `+"`requires_brew`"+`: the Homebrew tools the command needs (`+"`omamac check`"+` looks for them).
-- `+"`dashboard_size`"+`: the panel's tile on OmaMac's dashboard, `+"`small`, `medium`, `tall` or `wide`"+`.
-- Leave these to OmaMac: `+"`enabled`, `pinned_floating`, `dashboard_off`, `menubar_text`, `prompt_history`, `last_*`"+`.
-- Files with `+"`builtin_kind`"+` are OmaMac's own modules (Jira, Atlassian status): don't change them.
-
+%s
 ## Variables
 
 %s
 
 ## The omamac command
 
-- `+"`omamac check <id>.json`"+`: runs the command with the variables, prints what it printed (secret
-  values shown as $NAME), the result and a PNG preview; exit code 1 when the panel fails.
+- `+"`omamac check <id>.jsx`"+`: compiles and loads the widget, runs its command with the variables
+  (secret values shown as $NAME), renders it and prints the state, menu bar text and status;
+  exit code 1 when the widget fails.
 - `+"`omamac vars`"+`: the variables (names and descriptions, never values).
-- `+"`omamac log [-n 40] [id]`"+`: OmaMac's recent log lines, of one panel when an id is given.
-`, versionLabel(), lang, int(commandTimeout.Seconds()), vars)
+- `+"`omamac log [-n 40] [id]`"+`: OmaMac's recent log lines, of one widget when an id is given.
+`, versionLabel(), lang, widgetGuide(), vars)
 }

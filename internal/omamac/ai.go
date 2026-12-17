@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -503,198 +504,196 @@ func (e *AIEngine) callAnthropicAPI(ctx context.Context, apiKey, model, prompt s
 	return parsed.Content[0].Text, nil
 }
 
-// GeneratePanels executes Prompt 1: creates 1 or multiple status panels (supporting "native", "html", or "both").
-func (e *AIEngine) GeneratePanels(ctx context.Context, userPrompt string, requestedType string, count int, images ...AIImage) ([]*PanelSpec, string, error) {
-	if count <= 0 {
-		count = 1
-	}
-	if count > 6 {
-		count = 6
-	}
-	if requestedType == "both" && count < 2 {
-		count = 2
-	}
+// GenerateWidget is Prompt 1: the AI writes one JSX widget for the request. OmaMac checks
+// it (compile, one run, one render) and gives the AI one round to fix what failed.
+func (e *AIEngine) GenerateWidget(ctx context.Context, userPrompt string, images ...AIImage) (*PanelSpec, *widgetCheck, string, error) {
+	catalog, env := e.credentials()
+	prompt := fmt.Sprintf(`You write ONE OmaMac desktop widget for this request:
 
-	vaultCatalog, vaultEnv := e.credentials()
+REQUEST: %q
 
-	sysPrompt := fmt.Sprintf(`You are the OmaMac Status Panel Generator for macOS (Omarchy-inspired desktop environment).
-Generate a JSON array of %d macOS status panel object(s) for the following user request:
-USER PROMPT: %q
-PANEL TYPE PREFERENCE: %q ("native" = GPU mygo/ui declarative metrics/rows/actions, "html" = self-contained dark glass HTML/CSS/JS micro-panel, "both" = generate both "native" and "html" panels).
+%s
+## A complete widget that ships with OmaMac
 
-AVAILABLE CENTRAL VAULT CREDENTIALS (injected automatically as environment variables into "command" at runtime; reference them as $VAR_NAME, never hardcode secrets):
+`+"```jsx"+`
+%s
+`+"```"+`
+
+## Variables (OmaMac sets them for the command; use $NAME, never a value)
+
 %s
 
-Return ONLY a valid JSON array of PanelSpec objects matching this exact schema (no markdown explanation outside JSON):
-[
-  {
-    "id": "unique-kebab-id",
-    "title": "Panel Title",
-    "subtitle": "Short description",
-    "icon": "⚡",
-    "badge_text": "Compact menubar status",
-    "status": "ok",
-    "type": "native",
-    "enabled": true,
-    "pinned_floating": false,
-    "refresh_seconds": 20,
-    "width": 400,
-    "height": 370,
-    "command": "optional safe macOS shell/python3 command outputting JSON {\"badge_text\":\"...\",\"status\":\"ok\",\"metrics\":[...],\"rows\":[{\"left\":\"...\",\"right\":\"...\",\"badge\":\"...\",\"status\":\"ok\",\"url\":\"https://...\"}]}",
-    "metrics": [
-      {"label": "Metric 1", "value": "42%%", "unit": "load", "status": "ok", "progress": 42}
-    ],
-    "rows": [
-      {"left": "Item name", "right": "Value", "badge": "OK", "status": "ok", "url": "https://example.com"}
-    ],
-    "actions": [
-      {"label": "Action Button", "command": "open -a Terminal", "style": "primary"}
-    ],
-    "html": "<!DOCTYPE html><html>... (required when type is \"html\", dark TokyoNight glass styling, defines window.onOmaMacUpdate = function(data){...}) ...</html>"
-  }
-]`, count, userPrompt, requestedType, vaultCatalog)
-
-	sysPrompt += timeZoneNote + languageNote() + imagePromptNote(len(images))
-	rawResp, providerLabel, err := e.CompleteRequest(ctx, sysPrompt, images)
-	now := time.Now().Format("15:04:05")
+Answer with the complete widget file in ONE `+"```jsx"+` block and nothing else. Start the file
+with a comment line "// Title: what it shows". Export meta with title and icon, a menubar
+text and a status. Use only commands that exist on a standard macOS (curl, awk, sed, python3,
+osascript, …) unless the request names a tool.`, userPrompt, widgetGuide(), TemplateSource("system"), catalog)
+	prompt += timeZoneNote + languageNote() + imagePromptNote(len(images))
+	src, chk, label, err := e.writeWidget(ctx, prompt, images, env)
 	if err != nil {
-		return nil, providerLabel, e.unreachableErr(providerLabel, err)
+		return nil, chk, label, err
 	}
-
-	panels, parseErr := e.extractOrRepairPanels(ctx, rawResp, providerLabel, true)
-	if parseErr == nil && len(panels) > 0 {
-		for i, p := range panels {
-			if requestedType == "native" {
-				p.Type = PanelTypeNative
-			} else if requestedType == "html" {
-				p.Type = PanelTypeHTML
-				if strings.TrimSpace(p.HTML) == "" {
-					p.HTML = synthesizeHTMLForPanel(p)
-				}
-			} else if requestedType == "both" {
-				if i%2 == 0 {
-					p.Type = PanelTypeNative
-				} else {
-					p.Type = PanelTypeHTML
-					if strings.TrimSpace(p.HTML) == "" {
-						p.HTML = synthesizeHTMLForPanel(p)
-					}
-				}
-			}
-			p.Enabled = true
-			p.Normalize()
-			p.ID = fmt.Sprintf("%s-%d", Slugify(p.Title), time.Now().Unix()%10000+int64(i))
-			if strings.TrimSpace(p.Command) != "" {
-				progressStep(ctx, T("Führe den Befehl von „%s“ zum ersten Mal aus …"), p.Title)
-			}
-			_ = p.RunDataRefresh(ctx, vaultEnv...)
-			p.PromptHistory = []PromptStep{
-				{
-					Step:      1,
-					Prompt:    userPrompt,
-					Provider:  string(e.Config.ActiveProvider),
-					Model:     providerLabel,
-					Timestamp: now,
-					Snapshot:  p.Snapshot(),
-				},
-			}
-		}
-		return panels, providerLabel, nil
+	p := &PanelSpec{Type: PanelTypeJSX, Source: src, Kind: "widget", Enabled: true}
+	applyCheckMeta(p, chk)
+	if p.Title == "" {
+		p.Title = truncateStr(userPrompt, 40)
 	}
-
-	return nil, providerLabel, fmt.Errorf(T("KI-Antwort enthielt kein gültiges Panel-JSON (%s): %s"), providerLabel, truncateStr(strings.Join(strings.Fields(rawResp), " "), 160))
+	p.ID = Slugify(p.Title)
+	p.Normalize()
+	p.PromptHistory = []PromptStep{{
+		Step: 1, Prompt: userPrompt, Provider: string(e.Config.ActiveProvider), Model: label,
+		Timestamp: time.Now().Format("15:04:05"), Snapshot: p.Snapshot(),
+	}}
+	return p, chk, label, nil
 }
 
-// RefinePanel executes Prompt 2 (or 3+): takes an existing PanelSpec and applies a natural-language refinement prompt.
-func (e *AIEngine) RefinePanel(ctx context.Context, existing *PanelSpec, refinePrompt string, images ...AIImage) (*PanelSpec, string, error) {
-	vaultCatalog, vaultEnv := e.credentials()
+// RefineWidget is Prompt 2 (3, …): the AI changes a widget's file as asked, checked as above.
+func (e *AIEngine) RefineWidget(ctx context.Context, existing *PanelSpec, refinePrompt string, images ...AIImage) (*PanelSpec, *widgetCheck, string, error) {
+	if existing.Type != PanelTypeJSX {
+		return nil, nil, "", errors.New(T("nur Widgets lassen sich mit der KI ändern"))
+	}
+	catalog, env := e.credentials()
+	prompt := fmt.Sprintf(`You change an OmaMac desktop widget. This is its file, %s.jsx:
 
-	currentJSON, _ := json.MarshalIndent(existing, "", "  ")
-	sysPrompt := fmt.Sprintf(`You are the OmaMac 2-Prompt Status Panel Refiner for macOS.
-Here is the current PanelSpec JSON:
+`+"```jsx"+`
+%s
+`+"```"+`
+
+CHANGE: %q
+
+%s
+## Variables (OmaMac sets them for the command; use $NAME, never a value)
+
 %s
 
-AVAILABLE CENTRAL VAULT CREDENTIALS (injected automatically as environment variables into "command" at runtime; reference them as $VAR_NAME):
-%s
-
-Apply the user's refinement instruction to this panel:
-REFINEMENT PROMPT (Prompt #2): %q
-
-Keep the same "id" (%q). If the user asks to switch between "native" and "html", update "type" and populate "metrics"/"rows" or "html" accordingly.
-Return ONLY the updated single JSON object (no markdown commentary outside JSON).`, string(currentJSON), vaultCatalog, refinePrompt, existing.ID)
-
-	sysPrompt += timeZoneNote + languageNote() + imagePromptNote(len(images))
-	rawResp, providerLabel, err := e.CompleteRequest(ctx, sysPrompt, images)
-	now := time.Now().Format("15:04:05")
-	stepNum := len(existing.PromptHistory) + 1
+Answer with the complete changed file in ONE `+"```jsx"+` block and nothing else. Keep what the
+change doesn't touch as it is.`, existing.ID, existing.Source, refinePrompt, widgetGuide(), catalog)
+	prompt += timeZoneNote + languageNote() + imagePromptNote(len(images))
+	src, chk, label, err := e.writeWidget(ctx, prompt, images, env)
 	if err != nil {
-		return nil, providerLabel, e.unreachableErr(providerLabel, err)
+		return nil, chk, label, err
 	}
-
-	panels, parseErr := e.extractOrRepairPanels(ctx, rawResp, providerLabel, false)
-	if parseErr == nil && len(panels) > 0 {
-		updated := panels[0]
-		updated.ID = existing.ID
-		updated.Enabled = existing.Enabled
-		updated.PinnedFloating = existing.PinnedFloating
-		updated.DashboardOff = existing.DashboardOff
-		updated.DashboardSize = existing.DashboardSize
-		updated.NotifyOnStatusChange = existing.NotifyOnStatusChange
-		updated.MenuBarText = existing.MenuBarText // the user's own; the AI doesn't manage it
-		if updated.Type == PanelTypeHTML && strings.TrimSpace(updated.HTML) == "" {
-			updated.HTML = synthesizeHTMLForPanel(updated)
-		}
-		updated.Normalize()
-		if strings.TrimSpace(updated.Command) != "" {
-			progressStep(ctx, "%s", T("Führe den geänderten Befehl aus …"))
-		}
-		_ = updated.RunDataRefresh(ctx, vaultEnv...)
-		hist := append([]PromptStep(nil), existing.PromptHistory...)
-		if len(hist) > 0 && hist[len(hist)-1].Snapshot == nil {
-			hist[len(hist)-1].Snapshot = existing.Snapshot()
-		}
-		updated.PromptHistory = append(hist, PromptStep{
-			Step:      stepNum,
-			Prompt:    refinePrompt,
-			Provider:  string(e.Config.ActiveProvider),
-			Model:     providerLabel,
-			Timestamp: now,
-			Snapshot:  updated.Snapshot(),
-		})
-		return updated, providerLabel, nil
+	updated := *existing
+	updated.Source = src
+	updated.LastRunError = ""
+	applyCheckMeta(&updated, chk)
+	hist := append([]PromptStep(nil), existing.PromptHistory...)
+	if len(hist) > 0 && hist[len(hist)-1].Snapshot == nil {
+		hist[len(hist)-1].Snapshot = existing.Snapshot()
 	}
-
-	return nil, providerLabel, fmt.Errorf(T("KI-Antwort enthielt kein gültiges Panel-JSON (%s): %s"), providerLabel, truncateStr(strings.Join(strings.Fields(rawResp), " "), 160))
+	updated.PromptHistory = append(hist, PromptStep{
+		Step: len(existing.PromptHistory) + 1, Prompt: refinePrompt, Provider: string(e.Config.ActiveProvider),
+		Model: label, Timestamp: time.Now().Format("15:04:05"), Snapshot: updated.Snapshot(),
+	})
+	return &updated, chk, label, nil
 }
 
-// extractOrRepairPanels parses PanelSpec JSON; if the model emitted malformed JSON, it asks once for valid JSON.
-func (e *AIEngine) extractOrRepairPanels(ctx context.Context, rawResp, providerLabel string, wantArray bool) ([]*PanelSpec, error) {
-	panels, err := extractPanelsFromText(rawResp)
-	if err == nil && len(panels) > 0 {
-		return panels, nil
+// applyCheckMeta takes the widget's meta into p, unless the user renamed it.
+func applyCheckMeta(p *PanelSpec, chk *widgetCheck) {
+	if chk == nil {
+		return
 	}
-	if !strings.ContainsAny(rawResp, "{[") {
-		return nil, err
+	m := chk.Meta
+	if !p.Renamed {
+		if m.Title != "" {
+			p.Title = m.Title
+		}
+		if m.Icon != "" {
+			p.Icon = m.Icon
+		}
 	}
-	progressStep(ctx, "%s", T("KI-Antwort wird korrigiert (ungültiges JSON) …"))
-	logf("ai", "malformed PanelSpec JSON from %s (%v), requesting repair", providerLabel, err)
-	shape := "a single PanelSpec JSON object"
-	if wantArray {
-		shape = "a JSON array of PanelSpec objects"
+	if m.Subtitle != "" {
+		p.Subtitle = m.Subtitle
 	}
-	repairPrompt := fmt.Sprintf(`Your previous response failed JSON parsing (%v).
-Return ONLY valid %s with properly escaped strings and quotes (no markdown fences, no commentary):
+	if m.Size != "" && p.DashboardSize == "" {
+		p.DashboardSize = m.Size
+	}
+	if chk.MenuBar != "" {
+		p.BadgeText = chk.MenuBar
+	}
+	if chk.Status != "" {
+		p.Status = chk.Status
+	}
+}
 
-%s`, err, shape, truncateStr(rawResp, 12000))
-	repaired, _, repErr := e.CompleteRequest(ctx, repairPrompt, nil)
-	if repErr != nil {
-		return nil, err
+// widgetRepairRounds is how often the AI may fix a widget that failed its check.
+const widgetRepairRounds = 2
+
+// writeWidget asks the AI for a widget file and checks it; a failed check goes back to
+// the AI with the error. A widget that loads but whose command fails is kept (the
+// network or a tool may be missing here): the check says so.
+func (e *AIEngine) writeWidget(ctx context.Context, prompt string, images []AIImage, env []string) (string, *widgetCheck, string, error) {
+	raw, label, err := e.CompleteRequest(ctx, prompt, images)
+	if err != nil {
+		return "", nil, label, e.unreachableErr(label, err)
 	}
-	panels, err2 := extractPanelsFromText(repaired)
-	if err2 != nil || len(panels) == 0 {
-		return nil, err
+	dir := e.Config.PanelsDir
+	_ = os.MkdirAll(dir, 0o755)
+	var src string
+	var chk *widgetCheck
+	for round := 0; ; round++ {
+		src = extractJSX(raw)
+		if src == "" {
+			chk = &widgetCheck{Err: errors.New("the answer holds no ```jsx block")}
+		} else {
+			progressStep(ctx, "%s", T("Prüfe das Widget (kompilieren, Befehl, Darstellung) …"))
+			chk = checkWidget(ctx, dir, "new-widget", src, env)
+		}
+		if chk.OK() || round >= widgetRepairRounds || ctx.Err() != nil {
+			break
+		}
+		if chk.Err == nil && round > 0 {
+			break // only the command fails, after a fix already: keep it
+		}
+		progressStep(ctx, T("Das Widget hat einen Fehler – die KI korrigiert ihn (%d/%d) …"), round+1, widgetRepairRounds)
+		logf("ai", "widget from %s failed its check: %s", label, truncateStr(chk.Problem(), 300))
+		fix := fmt.Sprintf(`The widget you wrote fails OmaMac's check:
+
+%s
+
+This is the file:
+
+`+"```jsx"+`
+%s
+`+"```"+`
+
+Fix it. Answer with the complete corrected file in ONE `+"```jsx"+` block and nothing else.`, truncateStr(chk.Problem(), 2000), truncateStr(src, 30000))
+		raw, _, err = e.CompleteRequest(ctx, fix, nil)
+		if err != nil {
+			break
+		}
 	}
-	return panels, nil
+	if src == "" || chk.Err != nil {
+		problem := "?"
+		if chk != nil {
+			problem = chk.Problem()
+		}
+		return "", chk, label, fmt.Errorf(T("die KI hat kein funktionierendes Widget geschrieben (%s): %s"), label, truncateStr(problem, 240))
+	}
+	return strings.TrimSpace(src) + "\n", chk, label, nil
+}
+
+// extractJSX takes the widget file out of an AI answer: the first ```jsx (or js, tsx, …)
+// block, else the whole answer when it looks like a module.
+func extractJSX(raw string) string {
+	t := strings.TrimSpace(raw)
+	if i := strings.Index(t, "```"); i >= 0 {
+		rest := t[i+3:]
+		if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+			lang := strings.ToLower(strings.TrimSpace(rest[:nl]))
+			switch lang {
+			case "", "jsx", "js", "javascript", "tsx", "ts", "typescript", "react":
+				body := rest[nl+1:]
+				if end := strings.Index(body, "```"); end >= 0 {
+					body = body[:end]
+				}
+				return strings.TrimSpace(body)
+			}
+		}
+	}
+	if strings.Contains(t, "export ") {
+		return t
+	}
+	return ""
 }
 
 func extractPanelsFromText(raw string) ([]*PanelSpec, error) {

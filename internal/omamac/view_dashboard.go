@@ -215,6 +215,10 @@ func (a *App) renderTile(c *ui.Context, p *PanelSpec) {
 	s := tileSize(p)
 	tile := ui.Column(c.Key("tile-"+p.ID)).Grow(float32(s.Cols)).Basis(0).MinWidth(0).FillHeight().
 		Radius(12).Border(1, t.Border).Background(t.Surface).Clip()
+	if p.Type == PanelTypeJSX {
+		pal := currentPalette(a.Config.Theme)
+		tile.Background(ui.Hex(pal.BG)).Border(1, ui.Hex(pal.Border))
+	}
 	if d, ok := ui.Drop[dashDrag](tile); ok {
 		a.moveTile(d.id, p.ID)
 	}
@@ -245,7 +249,7 @@ func (a *App) renderTile(c *ui.Context, p *PanelSpec) {
 		}
 	})
 	tile.Children(func() {
-		if p.Type == PanelTypeHTML {
+		if p.Type == PanelTypeHTML || p.Type == PanelTypeJSX {
 			a.renderHTMLTile(c, p)
 			return
 		}
@@ -269,6 +273,26 @@ func (a *App) panelHeader(row ui.Element, p *PanelSpec) ui.Element {
 func (a *App) renderHTMLTile(c *ui.Context, p *PanelSpec) {
 	t := c.Theme()
 	wv := a.htmlTileView(p)
+	if p.Type == PanelTypeJSX {
+		// A widget's tile is the widget, in the theme's colors, under a slim header that drags it.
+		pal := currentPalette(a.Config.Theme)
+		header := ui.Row(c).FillWidth().Padding(8, 14, 4, 14).AlignItems(ui.Center).Gap(8).Background(ui.Hex(pal.BG))
+		a.tileRender = true
+		a.panelHeader(header, p).Children(func() {
+			ui.Text(c, p.Icon+" "+T(p.Title)).FontSize(12).Bold().SingleLine().Grow(1).MinWidth(0).TextColor(ui.Hex(pal.Muted))
+			if a.isHeld(p) || p.LastRunError != "" || p.Status == "crit" || p.Status == "warn" {
+				status, _ := a.panelStatusLine(p)
+				statusDot(c, status)
+			}
+		})
+		a.tileRender = false
+		if wv == nil {
+			a.renderWidgetFallback(c, p)
+			return
+		}
+		ui.WebView(c, wv).Grow(1)
+		return
+	}
 	if wv == nil {
 		a.tileRender = true
 		a.renderNativePanelPopover(c, p, a.runtimes[p.ID], nil)
@@ -306,6 +330,18 @@ func (a *App) htmlTileView(p *PanelSpec) *mygo.WebView {
 		w.view.Destroy()
 		delete(a.dashWebs, p.ID)
 	}
+	if p.Type == PanelTypeJSX {
+		wv, err := a.studioWin.NewWebView(mygo.WebViewOptions{Transparent: true, URL: widgetURL(p.ID, "tile", shortKey(key))})
+		if err != nil {
+			logf("app", "%s: no web view for the dashboard: %v", p.ID, err)
+			return nil
+		}
+		if a.dashWebs == nil {
+			a.dashWebs = map[string]*dashWeb{}
+		}
+		a.dashWebs[p.ID] = &dashWeb{view: wv, key: key}
+		return wv
+	}
 	wv, err := a.studioWin.NewWebView(mygo.WebViewOptions{Transparent: true})
 	if err != nil {
 		logf("app", "%s: no web view for the dashboard: %v", p.ID, err)
@@ -332,7 +368,7 @@ func (a *App) htmlTileView(p *PanelSpec) *mygo.WebView {
 // dropDashWebs closes the web views of tiles that are gone.
 func (a *App) dropDashWebs() {
 	for id, w := range a.dashWebs {
-		if p := a.findPanel(id); p == nil || p.DashboardOff || p.Type != PanelTypeHTML {
+		if p := a.findPanel(id); p == nil || p.DashboardOff || (p.Type != PanelTypeHTML && p.Type != PanelTypeJSX) {
 			w.view.Destroy()
 			delete(a.dashWebs, id)
 		}

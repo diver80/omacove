@@ -157,10 +157,21 @@ func TestJiraIssueHelpers(t *testing.T) {
 	}
 }
 
-func TestLoadPanelsAddsBuiltinsToExistingInstall(t *testing.T) {
+// Upgrading from OmaMac 1.x: the JSON panels become widgets, the originals are kept in
+// .omamac/migrated, the system modules come along, and a second start changes nothing.
+func TestLoadPanelsMigratesLegacyPanels(t *testing.T) {
 	dir := t.TempDir()
-	for _, sp := range StarterPanels() {
-		if err := SavePanel(dir, sp); err != nil {
+	legacy := map[string]map[string]any{
+		"01-sys-pulse": {"id": "01-sys-pulse", "title": "System Pulse", "icon": "⚡", "type": "native", "enabled": true,
+			"refresh_seconds": 30, "command": `echo '{"badge_text":"12%","status":"ok","metrics":[{"label":"CPU","value":"12%"}]}'`},
+		"03-git-radar": {"id": "03-git-radar", "title": "Git Radar", "icon": "🌿", "type": "html", "pinned_floating": true,
+			"html":    "<html><body><script>window.onOmaMacUpdate = function (d) { document.body.textContent = d.badge_text }</script></body></html>",
+			"command": "echo BADGE=3"},
+		"00-jira-quick-access": {"id": "00-jira-quick-access", "title": "Jira", "is_builtin": true, "builtin_kind": BuiltinJiraQuickAccess, "enabled": true},
+	}
+	for id, p := range legacy {
+		raw, _ := json.Marshal(p)
+		if err := os.WriteFile(filepath.Join(dir, id+".json"), raw, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -168,14 +179,43 @@ func TestLoadPanelsAddsBuiltinsToExistingInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	byID := map[string]*PanelSpec{}
 	found := map[string]bool{}
 	for _, p := range panels {
+		byID[p.ID] = p
 		if p.IsBuiltin {
 			found[p.BuiltinKind] = true
 		}
 	}
-	if !found[BuiltinJiraQuickAccess] || !found[BuiltinAtlassianStatus] {
-		t.Fatalf("builtins missing after upgrade: %v", found)
+	if !found[BuiltinJiraQuickAccess] || !found[BuiltinAtlassianStatus] || !byID["00-jira-quick-access"].Enabled {
+		t.Fatalf("builtins after the upgrade: %v", found)
+	}
+	for _, id := range []string{"01-sys-pulse", "03-git-radar"} {
+		p := byID[id]
+		if p == nil || p.Type != PanelTypeJSX {
+			t.Fatalf("%s was not converted: %+v", id, p)
+		}
+		src, err := os.ReadFile(filepath.Join(dir, id+WidgetExt))
+		if err != nil {
+			t.Fatalf("%s: no widget file: %v", id, err)
+		}
+		c := compileWidget(dir, id+WidgetExt, string(src))
+		if c.Err != nil {
+			t.Fatalf("%s: does not compile: %v", id, c.Err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, stateDirName, "migrated", id+".json")); err != nil {
+			t.Fatalf("%s: original not kept: %v", id, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, id+".json")); err == nil {
+			t.Fatalf("%s: the JSON file is still in the folder", id)
+		}
+	}
+	if !byID["01-sys-pulse"].Enabled || !byID["03-git-radar"].PinnedFloating {
+		t.Fatal("the switches were not kept")
+	}
+	again, err := LoadPanels(dir)
+	if err != nil || len(again) != len(panels) {
+		t.Fatalf("second start: %d panels (was %d), err %v", len(again), len(panels), err)
 	}
 }
 

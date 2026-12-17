@@ -53,23 +53,23 @@ func offlineGeminiConfig(t *testing.T) *Config {
 	return cfg
 }
 
-// A failing AI must not produce placeholder panels or silently rewrite a panel.
+// A failing AI must not produce a placeholder widget or silently rewrite one.
 func TestAIFailureCreatesAndChangesNothing(t *testing.T) {
 	ai := NewAIEngine(offlineGeminiConfig(t))
 
-	panels, _, err := ai.GeneratePanels(context.Background(), "Jira audit log", "native", 1)
-	if err == nil || len(panels) != 0 {
-		t.Fatalf("GeneratePanels offline = %d panels, err %v; want 0 panels and an error", len(panels), err)
+	created, _, _, err := ai.GenerateWidget(context.Background(), "Jira audit log")
+	if err == nil || created != nil {
+		t.Fatalf("GenerateWidget offline = %v, err %v; want nil and an error", created, err)
 	}
 
-	existing := StarterPanels()[0]
+	existing := templateSpec("clock")
 	before, _ := json.Marshal(existing)
-	refined, _, err := ai.RefinePanel(context.Background(), existing, "Färbe den Status rot")
+	refined, _, _, err := ai.RefineWidget(context.Background(), existing, "Färbe den Status rot")
 	if err == nil || refined != nil {
-		t.Fatalf("RefinePanel offline = %v, err %v; want nil and an error", refined, err)
+		t.Fatalf("RefineWidget offline = %v, err %v; want nil and an error", refined, err)
 	}
 	if after, _ := json.Marshal(existing); string(after) != string(before) {
-		t.Fatalf("RefinePanel changed the existing panel although the AI failed")
+		t.Fatalf("RefineWidget changed the existing widget although the AI failed")
 	}
 }
 
@@ -85,7 +85,9 @@ func (rt rewriteTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestTwoPromptWorkflowWithAI(t *testing.T) {
 	var reply string
 	var gotKeyHeader, gotKeyQuery string
+	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
 		gotKeyHeader, gotKeyQuery = r.Header.Get("x-goog-api-key"), r.URL.Query().Get("key")
 		body, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{
 			"content": map[string]any{"parts": []any{map[string]any{"text": reply}}}}}})
@@ -99,33 +101,42 @@ func TestTwoPromptWorkflowWithAI(t *testing.T) {
 	ai := NewAIEngine(cfg)
 	ai.HTTPClient = &http.Client{Transport: rewriteTransport{target}}
 
-	// Prompt #1: two panels, "both" → native + html
-	reply = "```json\n[{\"title\":\"Docker\",\"status\":\"ok\"},{\"title\":\"Battery\",\"status\":\"ok\"}]\n```"
-	panels, _, err := ai.GeneratePanels(context.Background(), "Docker; Battery", "both", 2)
-	if err != nil || len(panels) != 2 {
-		t.Fatalf("GeneratePanels = %d panels, err %v", len(panels), err)
+	// Prompt #1: a widget, checked (its command runs once)
+	reply = "Here it is:\n```jsx\n// Docker: containers\nexport const meta = { title: \"Docker\", icon: \"🐳\" }\n" +
+		"export const command = \"echo 3\"\nexport const menubar = ({ output }) => \"🐳 \" + output.trim()\n" +
+		"export const render = ({ output }) => <div>{output}</div>\n```\nEnjoy."
+	created, chk, _, err := ai.GenerateWidget(context.Background(), "Docker")
+	if err != nil {
+		t.Fatalf("GenerateWidget: %v", err)
 	}
 	if gotKeyHeader != "test-key" || gotKeyQuery != "" {
 		t.Fatalf("API key must be sent as header only (header %q, query %q)", gotKeyHeader, gotKeyQuery)
 	}
-	if panels[0].Type != PanelTypeNative || panels[1].Type != PanelTypeHTML || panels[1].HTML == "" {
-		t.Fatalf("types = %s, %s (html %d bytes)", panels[0].Type, panels[1].Type, len(panels[1].HTML))
+	if created.Type != PanelTypeJSX || created.Title != "Docker" || created.Icon != "🐳" || created.BadgeText != "🐳 3" || !chk.OK() {
+		t.Fatalf("created = %s %q %q badge %q, check %s", created.Type, created.Title, created.Icon, created.BadgeText, chk.Summary())
+	}
+	if !strings.HasPrefix(created.Source, "// Docker") || strings.Contains(created.Source, "Enjoy") {
+		t.Fatalf("source not taken out of the answer: %q", created.Source)
 	}
 
 	// Prompt #2: refine keeps the ID and records the step
-	reply = `{"title":"Docker","status":"crit"}`
-	refined, _, err := ai.RefinePanel(context.Background(), panels[0], "Status rot bei Alarm")
+	reply = "```jsx\nexport const meta = { title: \"Docker\" }\nexport const status = \"crit\"\nexport const render = () => <div />\n```"
+	refined, _, _, err := ai.RefineWidget(context.Background(), created, "Status rot bei Alarm")
 	if err != nil {
-		t.Fatalf("RefinePanel: %v", err)
+		t.Fatalf("RefineWidget: %v", err)
 	}
-	if refined.ID != panels[0].ID || refined.Status != "crit" || len(refined.PromptHistory) != 2 {
+	if refined.ID != created.ID || refined.Status != "crit" || len(refined.PromptHistory) != 2 {
 		t.Fatalf("refined = id %q status %q steps %d", refined.ID, refined.Status, len(refined.PromptHistory))
 	}
 
-	// A reply without panel JSON is an error, not a placeholder panel.
+	// A reply without a widget is an error after the repair rounds, not a placeholder.
 	reply = "Usage Limit Reached"
-	if panels, _, err := ai.GeneratePanels(context.Background(), "x", "native", 1); err == nil || len(panels) != 0 {
-		t.Fatalf("non-JSON reply = %d panels, err %v; want an error", len(panels), err)
+	calls = 0
+	if w, _, _, err := ai.GenerateWidget(context.Background(), "x"); err == nil || w != nil {
+		t.Fatalf("reply without code = %v, err %v; want an error", w, err)
+	}
+	if calls != 1+widgetRepairRounds {
+		t.Fatalf("calls = %d, want %d (the answer and the repair rounds)", calls, 1+widgetRepairRounds)
 	}
 }
 
@@ -649,7 +660,7 @@ func TestDeletePanelFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const id = "04-mydealz-3d"
+	const id = "weather"
 	app.selectPanel(id)
 	app.activeTab = TabOverview
 	tt := ui.NewTester(app.RenderStudioView, 1320, 820)
@@ -664,21 +675,21 @@ func TestDeletePanelFlow(t *testing.T) {
 	if app.findPanel(id) != nil {
 		t.Fatalf("panel %s still there after confirming", id)
 	}
-	if _, err := os.Stat(filepath.Join(cfg.PanelsDir, id+".json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(cfg.PanelsDir, id+WidgetExt)); !os.IsNotExist(err) {
 		t.Fatalf("panel file still on disk: %v", err)
 	}
 
 	// The visible button asks too
-	app.selectPanel("03-git-radar")
+	app.selectPanel("clock")
 	tt.Frame()
-	if err := tt.Click("Panel löschen …"); err != nil {
+	if err := tt.Click("Löschen …"); err != nil {
 		t.Fatal(err)
 	}
-	if !app.confirmDelete || app.confirmDeleteID != "03-git-radar" {
+	if !app.confirmDelete || app.confirmDeleteID != "clock" {
 		t.Fatalf("the button did not ask to delete")
 	}
 	tt.Key(0, ui.KeyEscape) // cancel
-	if app.findPanel("03-git-radar") == nil {
+	if app.findPanel("clock") == nil {
 		t.Fatalf("cancelling deleted the panel")
 	}
 
@@ -822,10 +833,19 @@ func TestShareExportImport(t *testing.T) {
 		t.Fatal("a token in the command must block the export")
 	}
 
-	// import: the same file, panels switched off
+	// import: the same file; a panel of OmaMac 1.x becomes a widget with its command
 	got, err := ParseShareBundle([]byte(data))
-	if err != nil || len(got.Panels) != 1 || got.Panels[0].Enabled || got.Panels[0].Command != p.Command || len(got.Variables) != 2 || got.Variables[1].Description != "" || got.Variables[0].Description != "Token" {
+	if err != nil || len(got.Panels) != 1 || got.Panels[0].Enabled || got.Panels[0].Type != PanelTypeJSX ||
+		!strings.Contains(got.Panels[0].Source, "auditing/record") || len(got.Variables) != 2 || got.Variables[1].Description != "" || got.Variables[0].Description != "Token" {
 		t.Fatalf("import = %+v, err %v", got, err)
+	}
+	if c := compileWidget(t.TempDir(), "audit.jsx", got.Panels[0].Source); c.Err != nil {
+		t.Fatalf("the converted widget does not compile: %v", c.Err)
+	}
+	// a widget file pasted as it is
+	w, err := ParseShareBundle([]byte("export const meta = { title: \"Uptime\", icon: \"⏱\" }\nexport const command = \"uptime\"\nexport const render = ({ output }) => <div>{output}</div>\n"))
+	if err != nil || len(w.Panels) != 1 || w.Panels[0].ID != "uptime" || w.Panels[0].Title != "Uptime" || w.Panels[0].Type != PanelTypeJSX {
+		t.Fatalf("widget file = %+v, err %v", w, err)
 	}
 	// the JSON the AI writes imports too
 	bare, err := ParseShareBundle([]byte("```json\n[{\"title\":\"Ping\",\"command\":\"echo $MY_HOST; python3 -c 'import os; os.environ.get(\\\"MY_KEY\\\", \\\"x\\\"); os.getenv(\\\"MY_TOKEN\\\")'\",\"enabled\":true}]\n```"))

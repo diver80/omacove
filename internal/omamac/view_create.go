@@ -8,13 +8,14 @@ import (
 )
 
 var createExamples = []struct{ label, prompt string }{
-	{"mydealz 3D-Drucker", "Create a status panel listing current 3D-Drucker deals from mydealz.de/gruppe/3d-drucker and monitoring Idealo target price using $MYDEALZ_KEYWORD and $IDEALO_TARGET_PRICE"},
-	{"Docker-Container", "Create a Docker & Kubernetes container health status panel with running container count and restart action"},
-	{"Akku & CPU-Last", "Create 2 panels: Battery health & charging wattage; CPU thermal & memory pressure"},
+	{"Docker-Container", "Laufende Docker-Container mit Status und Neustart-Knopf; in der Menüleiste die Anzahl"},
+	{"Musik läuft", "Was gerade in Apple Music oder Spotify läuft, mit Cover-Farbe, Play/Pause und Weiter"},
+	{"Bitcoin-Kurs", "Bitcoin- und Ethereum-Kurs in Euro mit Tagesänderung als kleine Sparkline, alle 5 Minuten"},
+	{"Pull Requests", "Meine offenen GitHub Pull Requests (gh CLI) mit Review-Status; rot, wenn einer älter als 3 Tage ist"},
 }
 
-// openCreate opens the "Neues Panel" dialog in the main window, with prompt as
-// the description when given (a template's, say).
+// openCreate opens the "Neues Widget" dialog in the main window, with prompt as
+// the description when given.
 func (a *App) openCreate(prompt string) {
 	if prompt != "" {
 		a.prompt1Text = prompt
@@ -30,7 +31,8 @@ func (a *App) openCreate(prompt string) {
 	}
 }
 
-// renderCreateDialog describes a new panel in one sentence; the AI builds it.
+// renderCreateDialog describes a new widget in one sentence; the AI builds it, checks it
+// and puts it on the desktop and the dashboard.
 func (a *App) renderCreateDialog(c *ui.Context) {
 	t := c.Theme()
 	ui.Modal(c.Key("create"), &a.showCreate, func() {
@@ -43,54 +45,25 @@ func (a *App) renderCreateDialog(c *ui.Context) {
 		}
 		dlg.Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
-				ui.Text(c, T("Neues Panel")).FontSize(18).Bold()
-				ui.Text(c, T("Beschreibe in einem Satz, was angezeigt werden soll. Variablen aus dem Tresor ($NAME) werden eingebunden. Ein Screenshot oder Mockup hilft der KI oft mehr als viele Worte.")).
+				ui.Text(c, T("Neues Widget")).FontSize(18).Bold()
+				ui.Text(c, T("Beschreibe in einem Satz, was du sehen willst – die KI schreibt das Widget, prüft es und legt es auf Desktop und Dashboard. Ein Screenshot oder Mockup hilft oft mehr als viele Worte.")).
 					FontSize(12).TextColor(t.TextMuted)
 			})
 
 			ui.TextArea(c.Key("create-prompt"), &a.prompt1Text).AutoFocus().
-				Placeholder(T("z. B. „Zeige die aktuellen 3D-Drucker-Deals von mydealz und warne, wenn der Idealo-Preis unter $IDEALO_TARGET_PRICE fällt“")).
+				Placeholder(T("z. B. „CPU und Speicher rechts oben, rot ab 90 %“")).
 				Height(96).FillWidth().
 				OnPaste(func(text string) bool { return text == "" && a.pasteImage(&a.createImages) })
 
 			a.renderImageAttachments(c, "create-images", &a.createImages)
 
-			infoBox(c, func() {
-				ui.Text(c, T("Für Jira gibt es fertige System-Module: Quick-Access, Aktivität und Woche. Unter „Panels“ einschalten, im Hauptfenster unter der Vorschau konfigurieren und per „Duplizieren“ mehrfach nutzen, z. B. je Kunde. ")+
-					T("Ein KI-Panel trägt seine Einstellungen dagegen fest im Abfrage-Skript – ändern lässt es sich mit einem Satz an die KI.")).
-					FontSize(11.5).TextColor(t.TextMuted)
-			})
-
 			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
 				ui.Text(c, T("Beispiele:")).FontSize(11.5).TextColor(t.TextMuted)
 				for idx, ex := range createExamples {
 					if textButton(c, fmt.Sprintf("create-ex-%d", idx), T(ex.label)) {
-						a.prompt1Text = ex.prompt
+						a.prompt1Text = T(ex.prompt)
 					}
 				}
-			})
-
-			ui.Form(c, func() {
-				ui.Field(c, T("Anzeigen in"), func() {
-					ui.Row(c).Children(func() {
-						ui.Segmented(c.Key("create-place"), &a.createPlaceIdx, T("Menüleiste"), T("Menüleiste und als Widget"))
-					})
-				})
-			})
-
-			ui.Collapsible(c, T("Weitere Optionen"), &a.showCreateMore, func() {
-				ui.Form(c, func() {
-					ui.Field(c, T("Darstellung"), func() {
-						ui.Row(c).Children(func() {
-							ui.Segmented(c.Key("create-type"), &a.prompt1TypeIdx, "Native", "HTML", T("Beide"))
-						})
-					})
-					ui.Field(c, T("Anzahl"), func() {
-						ui.Row(c).Children(func() {
-							ui.Segmented(c.Key("create-count"), &a.prompt1CountIdx, panelCountLabels...)
-						})
-					})
-				})
 			})
 
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {

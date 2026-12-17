@@ -66,13 +66,14 @@ func TestQuotaErrorDetectionAndClaudeFallback(t *testing.T) {
 	}
 }
 
-func TestJSONRepairRetry(t *testing.T) {
+// A widget that fails its check goes back to the AI once with the error.
+func TestWidgetRepairRound(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		reply := `[{"title":"Broken","status":"ok"` // malformed JSON containing '[' and '{'
-		if calls >= 2 {
-			reply = `[{"title":"Repaired","status":"ok","badge_text":"OK"}]`
+		reply := "```jsx\nexport const meta = { title: \"Broken\" }\nexport const render = () => <div>{\n```"
+		if calls%2 == 0 {
+			reply = "```jsx\nexport const meta = { title: \"Repaired\" }\nexport const render = () => <div>ok</div>\n```"
 		}
 		body, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{
 			"content": map[string]any{"parts": []any{map[string]any{"text": reply}}}}}})
@@ -86,27 +87,21 @@ func TestJSONRepairRetry(t *testing.T) {
 	ai := NewAIEngine(cfg)
 	ai.HTTPClient = &http.Client{Transport: rewriteTransport{target}}
 
-	panels, _, err := ai.GeneratePanels(context.Background(), "Test repair", "native", 1)
-	if err != nil || len(panels) != 1 {
-		t.Fatalf("GeneratePanels repair failed: %v (calls=%d)", err, calls)
+	w, _, _, err := ai.GenerateWidget(context.Background(), "Test repair")
+	if err != nil || w == nil || w.Title != "Repaired" || calls != 2 {
+		t.Fatalf("repair failed: %v %v (calls=%d)", w, err, calls)
 	}
-	if panels[0].Title != "Repaired" || calls != 2 {
-		t.Fatalf("got title=%q calls=%d; want Repaired, 2", panels[0].Title, calls)
-	}
-
-	// RefinePanel repair too
 	calls = 0
-	refined, _, err := ai.RefinePanel(context.Background(), panels[0], "change title")
+	refined, _, _, err := ai.RefineWidget(context.Background(), w, "change title")
 	if err != nil || refined == nil || refined.Title != "Repaired" || calls != 2 {
-		t.Fatalf("RefinePanel repair failed: refined=%v err=%v calls=%d", refined, err, calls)
+		t.Fatalf("RefineWidget repair failed: refined=%v err=%v calls=%d", refined, err, calls)
 	}
 }
 
 func TestPromptHistorySnapshotAndRestore(t *testing.T) {
-	replies := []string{
-		`[{"title":"Disk v1","status":"ok","badge_text":"10 GB","command":"echo 'BADGE=10 GB'"}]`,
-		`{"title":"Disk v2","status":"crit","badge_text":"99%","command":"echo 'BADGE=99%'"}`,
-	}
+	v1src := "export const meta = { title: \"Disk v1\" }\nexport const render = () => <div>v1</div>"
+	v2src := "export const meta = { title: \"Disk v2\" }\nexport const render = () => <div>v2</div>"
+	replies := []string{"```jsx\n" + v1src + "\n```", "```jsx\n" + v2src + "\n```"}
 	idx := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rep := replies[min(idx, len(replies)-1)]
@@ -135,16 +130,15 @@ func TestPromptHistorySnapshotAndRestore(t *testing.T) {
 	}
 	app.AI.HTTPClient = &http.Client{Transport: rewriteTransport{target}}
 
-	panels, _, err := app.AI.GeneratePanels(context.Background(), "Disk", "native", 1)
-	if err != nil || len(panels) != 1 {
+	v1, _, _, err := app.AI.GenerateWidget(context.Background(), "Disk")
+	if err != nil {
 		t.Fatalf("create failed: %v", err)
 	}
-	v1 := panels[0]
 	if len(v1.PromptHistory) != 1 || v1.PromptHistory[0].Snapshot == nil {
 		t.Fatalf("expected step 1 snapshot, got %+v", v1.PromptHistory)
 	}
 
-	v2, _, err := app.AI.RefinePanel(context.Background(), v1, "make crit")
+	v2, _, _, err := app.AI.RefineWidget(context.Background(), v1, "v2")
 	if err != nil || v2.Title != "Disk v2" || len(v2.PromptHistory) != 2 {
 		t.Fatalf("refine failed: v2=%+v err=%v", v2, err)
 	}
@@ -153,12 +147,15 @@ func TestPromptHistorySnapshotAndRestore(t *testing.T) {
 	_ = SavePanel(cfg.PanelsDir, v2)
 
 	app.restorePromptSnapshot(v2, v2.PromptHistory[0])
-	if v2.Title != "Disk v1" || v2.Command != "echo 'BADGE=10 GB'" {
-		t.Fatalf("restore failed: title=%q cmd=%q", v2.Title, v2.Command)
+	if strings.TrimSpace(v2.Source) != v1src {
+		t.Fatalf("restore failed: source %q", v2.Source)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(cfg.PanelsDir, v2.ID+WidgetExt)); strings.TrimSpace(string(raw)) != v1src {
+		t.Fatalf("restore not written to the file: %q", raw)
 	}
 }
 
-func TestEditCommandDialogAndPanelFilter(t *testing.T) {
+func TestPanelFilter(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 	cfgPath := filepath.Join(tmp, "config.json")
@@ -172,28 +169,9 @@ func TestEditCommandDialogAndPanelFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.activeTab = TabOverview
-	app.panelFilter = "mydealz"
-	if got := app.filteredPanels(); len(got) != 1 || got[0].ID != "04-mydealz-3d" {
-		t.Fatalf("filteredPanels = %d panels, want 04-mydealz-3d", len(got))
-	}
-	app.panelFilter = ""
-
-	target := app.findPanel("04-mydealz-3d")
-	if target == nil {
-		t.Fatal("missing starter panel")
-	}
-	app.selectPanel(target.ID)
-	app.openEditCommand(target)
-	app.editCmdRefresh = "45"
-	app.editCmdText = "echo 'BADGE=Updated'"
-	app.editCmdNotify = true
-
-	tt := ui.NewTester(app.RenderStudioView, 1320, 820)
-	if err := tt.Click("Speichern"); err != nil {
-		t.Fatalf("click Speichern: %v", err)
-	}
-	if target.RefreshSeconds != 45 || target.Command != "echo 'BADGE=Updated'" || !target.NotifyOnStatusChange {
-		t.Fatalf("edit not applied: refresh=%d cmd=%q notify=%v", target.RefreshSeconds, target.Command, target.NotifyOnStatusChange)
+	app.panelFilter = "weath"
+	if got := app.filteredPanels(); len(got) != 1 || got[0].ID != "weather" {
+		t.Fatalf("filteredPanels = %d panels, want weather", len(got))
 	}
 }
 
