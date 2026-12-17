@@ -46,7 +46,7 @@ func main() {
 		mygo.App.SetVersion("dev")
 	}
 
-	// Signed auto-updates from GitHub releases (diver80/omamac, see mygo.json "updates").
+	// Signed auto-updates from GitHub releases (diver80/omacove, see mygo.json "updates").
 	// In development builds the updater is disabled and stays silent.
 	mygo.Use(updater.Plugin)
 
