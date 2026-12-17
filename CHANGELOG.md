@@ -2,12 +2,14 @@
 
 ## 2.0.0
 
-- **JSX widgets (Übersicht's format):** Widgets are now single `.jsx` files in the widget folder: `command`, `refreshFrequency`, `render`, `className`/`css`, `updateState`, `init`, plus OmaMac's `meta`, `menubar` and `status`. OmaMac compiles them with esbuild, renders them with Preact and keeps each widget's state in an engine of its own, so one widget feeds the desktop, the dashboard tile, the menu bar and the popover. Saving a file reloads it at once.
+- **OmaMac is now OmaCove.** The folder `~/.config/omamac` moves to `~/.config/omacove` on the first start (a link stays at the old place). The command is `omacove` (`omamac` still works), shared widgets are `.omacove` files (`.omamac` files still open), and widgets import from `"omacove"` (`"omamac"` still works). Keychain entries, login item and updates carry over.
+- **New UI engine (mygo 1.0):** The native windows are rebuilt on mygo's retained, signal-based UI: only what changed is laid out and drawn again, text fields keep their focus while widgets refresh, and the windows follow a language change at once.
+- **JSX widgets (Übersicht's format):** Widgets are now single `.jsx` files in the widget folder: `command`, `refreshFrequency`, `render`, `className`/`css`, `updateState`, `init`, plus OmaCove's `meta`, `menubar` and `status`. OmaCove compiles them with esbuild, renders them with Preact and keeps each widget's state in an engine of its own, so one widget feeds the desktop, the dashboard tile, the menu bar and the popover. Saving a file reloads it at once.
 - **Sidebar:** A strip at the right edge of the main display with an icon per widget and module, its menu bar text under it and a dot when it warns. It fades in as the pointer rests at the edge (or stays, or comes with ⌃⌥W); a click opens the widget next to it, looking as it does on the desktop: ↻ refreshes it, ❐ puts it on the desktop. Settings → Widgets → Sidebar; which widgets: the "Side" column of the widget list.
-- **On the desktop:** Widgets live on a transparent layer at desktop level, below your windows and on every Space; ⌥-drag moves one, and OmaMac remembers where.
+- **On the desktop:** Widgets live on a transparent layer at desktop level, below your windows and on every Space; ⌥-drag moves one, and OmaCove remembers where.
 - **Themes:** Settings → Widgets chooses the palette the widgets use as CSS variables (Tokyo Night, Catppuccin, Gruvbox, Nord, Everforest, Kanagawa, Rosé Pine, …; on Omarchy its current theme).
-- **AI writes widgets:** "+ New widget" asks for one sentence. The AI writes a JSX widget, OmaMac checks it (compile, one run, one render) and lets the AI fix what failed. Changing a widget works the same way; the history restores earlier versions.
-- **`omamac check <id>.jsx`** compiles, runs and renders a widget for coding agents; `AGENTS.md` describes the JSX format.
+- **AI writes widgets:** "+ New widget" asks for one sentence. The AI writes a JSX widget, OmaCove checks it (compile, one run, one render) and lets the AI fix what failed. Changing a widget works the same way; the history restores earlier versions.
+- **`omacove check <id>.jsx`** compiles, runs and renders a widget for coding agents; `AGENTS.md` describes the JSX format.
 - **Simpler UI:** Widgets, Gallery and Settings; four labelled switches (Side, Desktop, Menu, Dash); a smaller create dialog; "Open code" opens a widget in your editor, "Show in Finder" reveals it.
 - **Upgrade:** The JSON panels of 1.x are converted to JSX widgets on the first start, with their switches and approvals; the originals are kept in `.omamac/migrated/`. Shared `.omamac` files of 1.x import as widgets.
 

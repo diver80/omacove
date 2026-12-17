@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds OmaMac locally for macOS, Linux and Windows, without publishing anything
+# Builds OmaCove locally for macOS, Linux and Windows, without publishing anything
 # (scripts/release.sh publishes the macOS release).
 #
 #   ./scripts/build.sh                  # all: macOS universal, Linux + Windows amd64/arm64
@@ -9,9 +9,9 @@
 #
 # Shortcuts: mac (darwin/universal), linux (amd64 + arm64), windows (amd64 + arm64), all.
 # Output goes to <out>/<goos>-<goarch>/ (default out: "out" in mygo.json, build.noindex):
-#   macOS    OmaMac.app and omamac-<version>.dmg
+#   macOS    OmaCove.app and omamac-<version>.dmg
 #   Linux    the binary, a .deb, omamac-<version>-linux-<arch>.tar.gz with install.sh, a PKGBUILD
-#   Windows  OmaMac.exe, and omamac-setup-<version>-<arch>.exe when NSIS (makensis) is installed
+#   Windows  OmaCove.exe, and omamac-setup-<version>-<arch>.exe when NSIS (makensis) is installed
 # MyGo needs no cgo, so every platform builds from any machine; the .app's signature and
 # the .dmg need macOS.
 set -euo pipefail
@@ -52,7 +52,7 @@ FLAGS=(-o "${OUT}" -platform "${PLATFORMS}")
 case ",${PLATFORMS}," in
   *,windows/*)
     if ! command -v makensis >/dev/null 2>&1; then
-      echo "▲ No NSIS: building OmaMac.exe without the Windows installer (brew install makensis)"
+      echo "▲ No NSIS: building OmaCove.exe without the Windows installer (brew install makensis)"
       FLAGS+=(-skip-installer)
     fi ;;
 esac
@@ -66,7 +66,7 @@ if [ "${TEST}" = 1 ]; then
   go test ./...
 fi
 
-echo "▶ Build OmaMac ${VERSION} for ${PLATFORMS} → ${OUT}/"
+echo "▶ Build OmaCove ${VERSION} for ${PLATFORMS} → ${OUT}/"
 for t in "${UNIQUE[@]}"; do rm -rf "${OUT:?}/${t%/*}-${t#*/}"; done
 go tool mygo build "${FLAGS[@]}"
 
