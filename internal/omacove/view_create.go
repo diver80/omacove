@@ -39,7 +39,7 @@ func (a *App) renderCreateDialog() {
 		panel.Key("create")
 		dialogWidth(panel, 560)
 		dragOver := ui.NewSignal(false)
-		ui.Column().Style(s.Width(560), s.Gap(14), s.When(dragOver, s.BorderWidth(2), s.BorderColor(s.Palette.Accent), s.Radius(10))).
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.Gap(14), s.When(dragOver, s.BorderWidth(2), s.BorderColor(s.Palette.Accent), s.Radius(10))).
 			OnFileDrop(func(files []string) { a.addImages(&a.createImages, files) }).
 			OnFileDragOver(func(over bool) { dragOver.Set(over) }).
 			Children(func() {
@@ -64,23 +64,27 @@ func (a *App) renderCreateDialog() {
 					}
 				})
 
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-					ui.Text(func() string {
-						a.rev.Get()
-						return T("KI: ") + a.AI.ActiveProviderSummary()
-					}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-					ui.Button(T("Abbrechen")).Key("create-cancel").OnClick(func() {
-						a.showCreate.Set(false)
-					})
-					ui.PrimaryButton(T("Erstellen")).Key("create-submit").
-						Disabled(func() bool {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Text(func() string {
 							a.rev.Get()
-							return a.busy || strings.TrimSpace(a.prompt1Text.Get()) == ""
-						}).
-						OnClick(a.do(func() {
-							a.showCreate.Set(false)
-							a.triggerPrompt1Create()
-						}))
+							return T("KI: ") + a.AI.ActiveProviderSummary()
+						}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(180), s.SingleLine(true))
+						ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+							ui.Button(T("Abbrechen")).Key("create-cancel").OnClick(func() {
+								a.showCreate.Set(false)
+							})
+							ui.PrimaryButton(T("Erstellen")).Key("create-submit").
+								Disabled(func() bool {
+									a.rev.Get()
+									return a.busy || strings.TrimSpace(a.prompt1Text.Get()) == ""
+								}).
+								OnClick(a.do(func() {
+									a.showCreate.Set(false)
+									a.triggerPrompt1Create()
+								}))
+						})
+					})
 				})
 			})
 	})

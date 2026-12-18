@@ -104,7 +104,7 @@ func (a *App) renderExportDialog() {
 	ui.Dialog(a.showExport, func(panel ui.Element) {
 		panel.Key("export")
 		dialogWidth(panel, 600)
-		ui.Column().Style(s.Width(600), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(600), s.Gap(12)).Children(func() {
 			review(func(r exportReview) {
 				title := fmt.Sprintf(T("%d Panels teilen"), len(r.panels))
 				if len(r.panels) == 1 {
@@ -291,7 +291,7 @@ func (a *App) renderImportDialog() {
 }
 
 func (a *App) renderImportContent(b *ShareBundle) {
-	ui.Column().Style(s.Width(640), s.Gap(12)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(640), s.Gap(12)).Children(func() {
 		title := fmt.Sprintf(T("%d Widgets importieren"), len(b.Panels))
 		if len(b.Panels) == 1 {
 			title = fmt.Sprintf(T("„%s“ importieren"), b.Panels[0].Title)

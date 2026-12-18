@@ -339,7 +339,7 @@ func (a *App) renderAIRunContent(r *aiRun) {
 		r.tick.Get()
 		return r.snapshot()
 	}
-	ui.Column().Style(style.Width(720), style.Gap(12)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(720), style.Gap(12)).Children(func() {
 		type headerKey struct {
 			sec       int
 			done      bool
@@ -701,7 +701,7 @@ func (a *App) renderImageAttachments(key string, imgs *[]string) {
 				ui.Button(T("📎 Bild …")).Key(key + "-add").Tooltip(T("Screenshot, Mockup oder Beispiel für die KI – auch per Drag & Drop oder ⌘V")).OnClick(func() {
 					a.pickImages(imgs)
 				})
-				if len(*imgs) == 0 {
+				if len(*imgs) == 0 && !isMobile() {
 					ui.Text(T("Bilder auch hineinziehen oder mit ⌘V einfügen")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				}
 			}

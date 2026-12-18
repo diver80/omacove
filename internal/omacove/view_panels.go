@@ -439,30 +439,36 @@ func (a *App) renderPanelDetailOf(sel *PanelSpec) {
 			})
 
 			// The preview shows the panel as it opens from the menu bar (or its HTML WebView).
-			ui.Column().Key("detail-preview").Style(s.Width(s.Fill), s.Height(300), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface), s.Overflow(s.Clip)).Children(func() {
+			previewH := float32(300)
+			if isMobile() {
+				previewH = 210
+			}
+			ui.Column().Key("detail-preview").Style(s.Width(s.Fill), s.Height(previewH), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface), s.Overflow(s.Clip)).Children(func() {
 				a.renderDetailPreview(sel)
 			})
 
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text(func() string { a.rev.Get(); return panelMetaLine(sel) }).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+				ui.Text(func() string { a.rev.Get(); return panelMetaLine(sel) }).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(120), s.SingleLine(true))
 				ui.Button("✎").Key("detail-rename").Tooltip(T("Name, Symbol und Menüleisten-Text ändern")).OnClick(func() {
 					a.openRename(sel)
 				})
-				if sel.BuiltinKind == BuiltinJiraQuickAccess {
+				if sel.BuiltinKind == BuiltinJiraQuickAccess && !isMobile() {
 					ui.Button(T("Board öffnen")).Key("detail-jira-board").OnClick(func() {
 						a.OpenFullJiraBoardWindow(sel)
 					})
 				}
-				if sel.Type == PanelTypeJSX {
+				if sel.Type == PanelTypeJSX && !isMobile() {
 					ui.Button(T("Code öffnen")).Key("detail-code").Tooltip(T("Öffnet die .jsx-Datei im Editor – gespeichert wird sofort neu geladen")).OnClick(func() {
 						a.openWidgetCode(sel)
 					})
 				}
-				ui.Show(func() bool { a.rev.Get(); return sel.Enabled }, func() {
-					ui.Button(T("Popover öffnen")).Key("detail-popover").Tooltip(T("Öffnet es wie aus der Menüleiste")).OnClick(a.do(func() {
-						a.togglePanelFlyout(sel.ID)
-					}))
-				})
+				if !isMobile() {
+					ui.Show(func() bool { a.rev.Get(); return sel.Enabled }, func() {
+						ui.Button(T("Popover öffnen")).Key("detail-popover").Tooltip(T("Öffnet es wie aus der Menüleiste")).OnClick(a.do(func() {
+							a.togglePanelFlyout(sel.ID)
+						}))
+					})
+				}
 				a.renderPanelMoreMenu(sel)
 			})
 
@@ -777,7 +783,7 @@ func (a *App) renderRenameDialog() {
 			return
 		}
 		save := a.do(func() { a.applyRename(p) })
-		ui.Column().Style(s.Width(520), s.Gap(14)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(520), s.Gap(14)).Children(func() {
 			ui.Text(T("Panel umbenennen")).Style(s.FontSize(18), s.FontWeight(s.Bold))
 			ui.Form(func() {
 				ui.Field("Name", func() {
@@ -973,7 +979,7 @@ func (a *App) renderEditCommandDialog() {
 		if p == nil {
 			return
 		}
-		ui.Column().Style(s.Width(560), s.Gap(14)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.Gap(14)).Children(func() {
 			ui.Text(T("Befehl & Intervall")).Style(s.FontSize(18), s.FontWeight(s.Bold))
 			ui.Form(func() {
 				ui.Field(T("Intervall (Sekunden)"), func() {

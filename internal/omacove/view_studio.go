@@ -18,14 +18,9 @@ func (a *App) RenderStudioView() {
 	}
 	a.toasts = nil
 
+	// mygo's engine root already pads for system bars, cutout and keyboard (ui/insets.go);
+	// do not apply SafeArea padding a second time here.
 	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background))
-	if isMobile() {
-		safe := c.SafeArea()
-		root.Style(style.Dynamic(func() style.Attr {
-			in := safe.Get()
-			return style.Padding(in.Top, in.Right, in.Bottom, in.Left)
-		}))
-	}
 	narrow := func() bool { return isNarrow(c) }
 	root.Children(func() {
 		ui.DynamicOn(narrow, func(n bool) {
@@ -84,8 +79,11 @@ func (a *App) RenderStudioView() {
 			})
 		})
 
-		ui.DynamicOn(narrow, func(n bool) {
-			if !n {
+		safe := c.SafeArea()
+		ui.DynamicOn(func() bool {
+			return narrow() && (!isMobile() || safe.Get().Bottom <= 120)
+		}, func(show bool) {
+			if !show {
 				return
 			}
 			ui.Divider()

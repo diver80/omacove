@@ -101,7 +101,7 @@ func (a *App) renderAISettings() {
 					})
 					ui.Show(func() bool { return a.geminiAuthIdx.Get() == 0 }, a.renderAntigravityStatusField)
 					ui.Field(T("Modell"), func() {
-						ui.Select(a.geminiModel, geminiModelList).Key("cfg-gem-model").Style(s.Width(320)).OnChange(save)
+						ui.Select(a.geminiModel, geminiModelList).Key("cfg-gem-model").Style(s.Width(s.Fill), s.MaxWidth(320)).OnChange(save)
 					})
 					ui.Show(func() bool { return a.geminiAuthIdx.Get() == 1 }, func() {
 						ui.Field(T("API-Key"), func() {
@@ -123,7 +123,7 @@ func (a *App) renderAISettings() {
 						})
 					})
 					ui.Field(T("Modell"), func() {
-						ui.Select(a.claudeModel, claudeModelList).Key("cfg-cl-model").Style(s.Width(320)).OnChange(save)
+						ui.Select(a.claudeModel, claudeModelList).Key("cfg-cl-model").Style(s.Width(s.Fill), s.MaxWidth(320)).OnChange(save)
 					})
 					ui.DynamicOn(a.claudeAuthIdx.Get, func(auth int) {
 						if auth != 0 && auth != 2 {
@@ -408,7 +408,7 @@ func (a *App) renderWidgetSettings() {
 							}
 							return name
 						})
-						ui.Select(cur, names).Key("cfg-sidebar").Style(s.Width(300)).OnChange(a.do(func() {
+						ui.Select(cur, names).Key("cfg-sidebar").Style(s.Width(s.Fill), s.MaxWidth(300)).OnChange(a.do(func() {
 							for i, n := range names {
 								if n == cur.Peek() {
 									a.Config.SidebarMode = modes[i]
