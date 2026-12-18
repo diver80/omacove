@@ -185,13 +185,31 @@ func isNarrow(c *ui.Context) bool {
 // the dialog shrinks to fit inside the viewport.
 func dialogWidth(panel ui.Element, w float32) {
 	c := ui.Current()
+	var safe ui.Reader[ui.Insets]
+	if c != nil && isMobile() {
+		safe = c.SafeArea()
+	}
 	panel.Style(style.Dynamic(func() style.Attr {
 		maxW := w + 40
+		attrs := []style.Attr{style.Overflow(style.Scroll)}
+		if isMobile() {
+			attrs = append(attrs, style.Padding(16))
+		}
 		if c != nil {
-			if vw := c.Size().Get().Width; vw > 0 && vw-24 < maxW {
-				maxW = max(vw-24, 240)
+			sz := c.Size().Get()
+			if sz.Width > 0 && sz.Width-24 < maxW {
+				maxW = max(sz.Width-24, 240)
+			}
+			if sz.Height > 0 {
+				availH := sz.Height - 40
+				if safe != nil {
+					in := safe.Get()
+					availH -= in.Top + in.Bottom
+				}
+				attrs = append(attrs, style.MaxHeight(max(availH, 200)))
 			}
 		}
-		return style.MaxWidth(maxW)
+		attrs = append(attrs, style.Width(maxW), style.MaxWidth(maxW))
+		return style.Of(attrs...)
 	}))
 }
