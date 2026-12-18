@@ -7,6 +7,9 @@
   window.React = R;
   var cfg = window.__omamacConfig || { mode: "tile" };
   var mode = cfg.mode;
+  var peekMode = !!cfg.peek;
+  var editMode = !!cfg.edit;
+  var gridSize = cfg.grid || 16;
   var widgets = {};
   var order = [];
   var root = document.getElementById("root");
@@ -80,6 +83,7 @@
   function paint(w) {
     w.version = (w.version || 0) + 1;
     R.render(R.createElement(Boundary, { id: w.id, version: w.version }, R.createElement(Body, { w: w })), w.el);
+    if (w.unpin && !w.el.contains(w.unpin)) w.el.appendChild(w.unpin);
     scheduleLayout();
   }
 
@@ -106,7 +110,88 @@
     }
     if (mode === "desktop") enableDrag(w);
     paint(w);
+    if (mode === "desktop") desktopChrome(w);
     if (mode === "flyout") flyoutChrome(w);
+  }
+
+  function desktopChrome(w) {
+    var L = cfg.labels || {};
+    var x = document.createElement("button");
+    x.className = "ub-unpin";
+    x.textContent = "×";
+    x.title = L.unpin || "Remove from desktop";
+    x.addEventListener("mousedown", function (e) { e.stopPropagation(); });
+    x.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      call("ToggleDesktop", w.id);
+    });
+    w.unpin = x;
+    w.el.appendChild(x);
+  }
+
+  var desktopBar = null;
+  var desktopBarLabel = null;
+  var desktopBarArrange = null;
+  function ensureDesktopBar() {
+    if (desktopBar || mode !== "desktop") return;
+    var L = cfg.labels || {};
+    desktopBar = document.createElement("div");
+    desktopBar.id = "omamac-desktop-bar";
+    desktopBarLabel = document.createElement("span");
+    desktopBarLabel.className = "label";
+    desktopBar.appendChild(desktopBarLabel);
+    desktopBarArrange = document.createElement("button");
+    desktopBarArrange.textContent = L.arrange || "Arrange";
+    desktopBarArrange.addEventListener("click", function (e) {
+      e.stopPropagation();
+      call("SetDesktopMode", true, true);
+    });
+    desktopBar.appendChild(desktopBarArrange);
+    var done = document.createElement("button");
+    done.className = "primary";
+    done.textContent = (L.done || "Done") + " (Esc)";
+    done.addEventListener("click", function (e) {
+      e.stopPropagation();
+      call("SetDesktopMode", false, false);
+    });
+    desktopBar.appendChild(done);
+    document.body.appendChild(desktopBar);
+  }
+
+  function applyDesktopMode(peek, edit) {
+    if (mode !== "desktop") return;
+    peekMode = !!(peek || edit);
+    editMode = !!edit;
+    ensureDesktopBar();
+    var L = cfg.labels || {};
+    document.body.classList.toggle("mode-peek", peekMode && !editMode);
+    document.body.classList.toggle("mode-edit", editMode);
+    if (desktopBarLabel) {
+      desktopBarLabel.textContent = editMode ? (L.editTitle || "Drag widgets · Shift for free") : (L.peekTitle || "Desktop Widgets");
+    }
+    if (desktopBarArrange) {
+      desktopBarArrange.style.display = editMode ? "none" : "";
+    }
+    if (!peekMode) {
+      lastRegions = "";
+      scheduleLayout();
+    }
+  }
+
+  if (mode === "desktop") {
+    document.addEventListener("click", function (e) {
+      if (peekMode && !editMode && (e.target === document.body || e.target === root || e.target === document.documentElement)) {
+        call("SetDesktopMode", false, false);
+      }
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && (peekMode || editMode)) {
+        e.preventDefault();
+        call("SetDesktopMode", false, false);
+      }
+    });
+    applyDesktopMode(peekMode, editMode);
   }
 
   // Next to the sidebar: a widget without a card of its own gets one, and a few buttons
@@ -139,28 +224,44 @@
     document.body.appendChild(bar);
   }
 
-  // Option-drag moves a widget on the desktop; OmaCove remembers where it was put.
+  function snap(v) { return gridSize > 1 ? Math.round(v / gridSize) * gridSize : Math.round(v); }
+  function clampPos(x, y) {
+    var maxX = Math.max(0, window.innerWidth - 40);
+    var maxY = Math.max(0, window.innerHeight - 40);
+    return [Math.max(0, Math.min(maxX, x)), Math.max(0, Math.min(maxY, y))];
+  }
+
+  // Option-drag (or plain drag in edit mode) moves a widget on the desktop with grid snap
+  // (hold Shift for free placement); OmaCove remembers where it was put.
   function enableDrag(w) {
     w.el.addEventListener("mousedown", function (e) {
-      if (!e.altKey || e.button !== 0) return;
+      if (e.button !== 0) return;
+      if (!editMode && !e.altKey) return;
+      if (e.target && e.target.closest && e.target.closest(".ub-unpin")) return;
       e.preventDefault();
       e.stopPropagation();
       var r = w.el.getBoundingClientRect();
       var dx = e.clientX - r.left, dy = e.clientY - r.top;
       w.el.classList.add("ub-dragging");
+      function posOf(ev) {
+        var x = ev.clientX - dx, y = ev.clientY - dy;
+        if (!ev.shiftKey) { x = snap(x); y = snap(y); } else { x = Math.round(x); y = Math.round(y); }
+        return clampPos(x, y);
+      }
       function move(ev) {
-        setPos(w.el, Math.round(ev.clientX - dx), Math.round(ev.clientY - dy));
-        scheduleLayout();
+        var p = posOf(ev);
+        setPos(w.el, p[0], p[1]);
+        if (!peekMode) scheduleLayout();
       }
       function up(ev) {
         document.removeEventListener("mousemove", move, true);
         document.removeEventListener("mouseup", up, true);
         w.el.classList.remove("ub-dragging");
         w.placed = true;
-        var x = Math.round(ev.clientX - dx), y = Math.round(ev.clientY - dy);
-        setPos(w.el, x, y);
-        call("Move", w.id, x, y);
-        scheduleLayout();
+        var p = posOf(ev);
+        setPos(w.el, p[0], p[1]);
+        call("Move", w.id, p[0], p[1]);
+        if (!peekMode) scheduleLayout();
       }
       document.addEventListener("mousemove", move, true);
       document.addEventListener("mouseup", up, true);
@@ -236,6 +337,7 @@
       if (!w) return;
       w.state = st;
       paint(w);
-    }
+    },
+    desktopMode: applyDesktopMode
   };
 })();

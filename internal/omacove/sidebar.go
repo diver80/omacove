@@ -37,7 +37,7 @@ const (
 	sidebarMargin     = 6 // between the strip and the screen's edge
 	sidebarItemHeight = 58
 	sidebarPad        = 8
-	sidebarFooter     = 46 // the OmaCove button under the icons
+	sidebarFooter     = 84 // desktop peek + OmaCove buttons under the icons
 	sidebarEdge       = 3  // how near the edge the pointer must be, in DIPs
 	sidebarRevealWait = 180 * time.Millisecond
 	sidebarHideWait   = 450 * time.Millisecond
@@ -188,6 +188,7 @@ func (a *App) syncSidebar() {
 			Width:             bounds.Width,
 			Height:            bounds.Height,
 			Frameless:         true,
+			Panel:             true,
 			Transparent:       true,
 			DisableShadow:     true,
 			DisableResize:     true,
@@ -202,7 +203,8 @@ func (a *App) syncSidebar() {
 			URL:               sidebarURL(pageKey),
 		})
 		win := s.win
-		win.SetInputRegion([]mygo.Rectangle{})
+		win.SetIgnoreMouseEvents(true)
+		win.SetInputRegion(nil)
 		win.SetVisibleOnAllWorkspaces(true)
 		placeAsSidebar(win)
 		win.ShowInactive()
@@ -211,10 +213,10 @@ func (a *App) syncSidebar() {
 				e.PreventDefault() // ⌘W must not close it
 			}
 		})
-		s.stop = make(chan struct{})
-		go a.watchSidebarPointer(s.stop)
 		if mode == SidebarAlways {
 			a.showSidebar(true)
+		} else {
+			a.syncSidebarWatcher()
 		}
 		return
 	}
@@ -322,11 +324,31 @@ func (a *App) showSidebar(on bool) {
 	s.edgeAt, s.awayAt = time.Time{}, time.Time{}
 	if on {
 		s.shownAt = time.Now()
+		s.win.SetIgnoreMouseEvents(false)
 		s.win.SetInputRegion([]mygo.Rectangle{s.stripRect()})
 	} else {
-		s.win.SetInputRegion([]mygo.Rectangle{})
+		s.win.SetInputRegion(nil)
+		s.win.SetIgnoreMouseEvents(true)
 	}
+	a.syncSidebarWatcher()
 	a.sidebarEval(fmt.Sprintf("window.__sb && window.__sb.show(%t)", on))
+}
+
+// syncSidebarWatcher runs the 90 ms pointer poll only while it can actually change state:
+// in SidebarAuto (to reveal at the edge / hide when leaving) and in SidebarHotkey while
+// shown (for the auto-hide timer). In SidebarAlways or while hidden in SidebarHotkey it
+// stays stopped.
+func (a *App) syncSidebarWatcher() {
+	s := a.sidebar
+	want := s != nil && s.win != nil && !s.win.IsDestroyed() &&
+		(a.Config.SidebarMode == SidebarAuto || (a.Config.SidebarMode == SidebarHotkey && s.shown))
+	if want && s.stop == nil {
+		s.stop = make(chan struct{})
+		go a.watchSidebarPointer(s.stop)
+	} else if !want && s != nil && s.stop != nil {
+		close(s.stop)
+		s.stop = nil
+	}
 }
 
 func (a *App) sidebarEval(js string) {
@@ -549,6 +571,15 @@ func (b *WidgetBridge) SidebarStudio(id string) {
 	a.updateUI(func() { a.openPanelInStudio(id) })
 }
 
+// SidebarPeek raises or lowers the desktop widgets from the sidebar footer button.
+func (b *WidgetBridge) SidebarPeek() {
+	a := b.a
+	a.updateUI(func() {
+		a.closeSidebarFlyout()
+		a.toggleDesktopPeek()
+	})
+}
+
 // ToggleDesktop puts widget id on the desktop or takes it off (its flyout's button).
 func (b *WidgetBridge) ToggleDesktop(id string) {
 	a := b.a
@@ -570,9 +601,11 @@ func (b *WidgetBridge) OnDesktop(id string) bool {
 // sidebarDocument is the sidebar's page.
 func (a *App) sidebarDocument() string {
 	cfg, _ := json.Marshal(map[string]any{
-		"mode":     a.Config.SidebarMode,
-		"studio":   T("OmaCove öffnen"),
-		"shortcut": shortcutLabel(a.Config.SidebarShortcut),
+		"mode":         a.Config.SidebarMode,
+		"studio":       T("OmaCove öffnen"),
+		"peek":         T("Desktop-Widgets zeigen"),
+		"peekShortcut": shortcutLabel(a.Config.DesktopPeekShortcut),
+		"shortcut":     shortcutLabel(a.Config.SidebarShortcut),
 	})
 	var b strings.Builder
 	b.WriteString(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>OmaCove Sidebar</title><style>`)
@@ -580,7 +613,8 @@ func (a *App) sidebarDocument() string {
 	b.WriteString(sidebarCSS)
 	b.WriteString(`</style></head><body><div id="sb" class="hidden mode-` + html.EscapeString(a.Config.SidebarMode) + `">`)
 	b.WriteString(`<div class="pill"></div><div class="tip"></div><div class="strip"><div class="items"></div>`)
-	b.WriteString(`<button class="it studio" title=""><span class="ic">◐</span></button></div></div>`)
+	b.WriteString(`<button class="it foot peek" title=""><span class="ic">◫</span></button>`)
+	b.WriteString(`<button class="it foot studio" title=""><span class="ic">◐</span></button></div></div>`)
 	b.WriteString(`<script>window.__sbConfig = ` + string(cfg) + `;</script><script>` + sidebarJS + `</script></body></html>`)
 	return b.String()
 }
@@ -592,7 +626,8 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; h
 #sb { position: absolute; inset: 0; }
 .strip { position: absolute; top: 0; bottom: 0; right: 6px; width: 62px; box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; padding: 8px 0 6px;
-  background: color-mix(in srgb, var(--bg) 90%, transparent); border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 78%, transparent); border: 1px solid var(--border);
+  -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
   border-radius: 18px; box-shadow: 0 8px 28px rgba(0,0,0,.35);
   transition: opacity .18s ease, transform .22s cubic-bezier(.2,.8,.2,1); }
 #sb.hidden .strip { opacity: 0; transform: translateX(26px); pointer-events: none; }
@@ -612,9 +647,10 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; h
   border: 1.5px solid var(--bg); }
 .it .dot.warn { background: var(--yellow); }
 .it .dot.crit { background: var(--red); }
-.it.studio { height: 40px; margin-top: 4px; border-top: 0; }
-.it.studio .ic { font-size: 17px; color: var(--muted); }
-.strip::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 49px; height: 1px;
+.it.foot { height: 36px; border-top: 0; }
+.it.peek { margin-top: 8px; }
+.it.foot .ic { font-size: 16px; color: var(--muted); }
+.strip::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 82px; height: 1px;
   background: var(--border); }
 .pill { position: absolute; right: 1px; top: 50%; width: 4px; height: 46px; margin-top: -23px;
   border-radius: 3px; background: var(--muted); opacity: 0; transition: opacity .25s ease; }
@@ -630,7 +666,7 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; h
 const sidebarJS = `(function () {
   var cfg = window.__sbConfig || {};
   var sb = document.getElementById("sb"), box = sb.querySelector(".items"), tip = sb.querySelector(".tip");
-  var studio = sb.querySelector(".studio");
+  var studio = sb.querySelector(".studio"), peek = sb.querySelector(".peek");
   var active = "";
   function call(m) {
     var args = Array.prototype.slice.call(arguments, 1);
@@ -664,6 +700,9 @@ const sidebarJS = `(function () {
       box.appendChild(b);
     });
   }
+  peek.addEventListener("mouseenter", function () { showTip(peek, cfg.peek || "Desktop", cfg.peekShortcut); });
+  peek.addEventListener("mouseleave", hideTip);
+  peek.addEventListener("click", function () { hideTip(); call("SidebarPeek"); });
   studio.addEventListener("mouseenter", function () { showTip(studio, cfg.studio || "OmaCove"); });
   studio.addEventListener("mouseleave", hideTip);
   studio.addEventListener("click", function () { hideTip(); call("SidebarStudio", ""); });

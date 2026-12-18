@@ -440,6 +440,43 @@ func (a *App) renderWidgetSettings() {
 						Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				})
 			})
+			if goos == "darwin" {
+				ui.Field(T("Desktop-Widgets"), func() {
+					ui.Column().Style(s.Gap(6)).Children(func() {
+						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+							ui.TextInput(a.desktopPeekShortcutText).Placeholder("Ctrl+Alt+D").OnSubmit(a.do(func() {
+								next := strings.TrimSpace(a.desktopPeekShortcutText.Peek())
+								if next == "" {
+									a.desktopPeekShortcutText.Set(a.Config.DesktopPeekShortcut)
+									return
+								}
+								if next != a.Config.DesktopPeekShortcut {
+									a.Config.DesktopPeekShortcut = next
+									_ = SaveConfig(a.ConfigPath, a.Config)
+									a.syncDesktopPeekShortcut()
+									if a.desktopPeekShortcut == next {
+										a.toast(T("Desktop-Widgets: ") + shortcutLabel(next))
+									} else {
+										a.toast(T("⚠️ Kürzel „") + next + T("“ ließ sich nicht registrieren"))
+									}
+								}
+							})).Key("cfg-desktop-peek-shortcut").Style(s.Width(160))
+
+							ui.Text(T("Kürzel um Desktop-Widgets nach vorn zu holen, mit Enter übernehmen")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+						})
+						ui.Row().Style(s.Gap(8)).Children(func() {
+							ui.Button(T("Desktop-Widgets zeigen")).Key("cfg-desktop-peek").OnClick(func() {
+								a.toggleDesktopPeek()
+							})
+							ui.Button(T("Desktop-Widgets anordnen")).Key("cfg-desktop-edit").OnClick(func() {
+								a.setDesktopMode(true, true)
+							})
+						})
+						ui.Text(T("Holt alle Desktop-Widgets kurz über offene Fenster (Esc oder Klick daneben schließt). Im Anordnen-Modus rasten Widgets am Raster ein; Shift erlaubt freies Platzieren.")).
+							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+					})
+				})
+			}
 			ui.Field(T("Widget-Ordner"), func() {
 				ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
 					ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {

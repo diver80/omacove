@@ -144,7 +144,7 @@ func (a *App) renderTabDashboard() {
 			ui.Text("Dashboard").Style(style.FontSize(18), style.FontWeight(style.Bold))
 			ui.Text(func() string {
 				a.rev.Get()
-				return fmt.Sprintf(T("%d Panels · Kopf ziehen zum Sortieren, Rechtsklick für die Größe"), len(a.dashboardPanels()))
+				return fmt.Sprintf(T("%d Widgets · Kopf ziehen zum Sortieren, Rechtsklick für die Größe"), len(a.dashboardPanels()))
 			}).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 			ui.Button(func() string {
 				a.rev.Get()
@@ -189,8 +189,8 @@ func (a *App) renderTiles() {
 	panels := a.dashboardPanels()
 	if len(panels) == 0 {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(40), style.Gap(10), style.Align(style.Center)).Children(func() {
-			ui.Text(T("Noch keine Panels auf dem Dashboard.")).Style(style.TextColor(style.Palette.TextMuted))
-			ui.Button(T("Panels verwalten")).Key("dash-manage").OnClick(func() {
+			ui.Text(T("Noch keine Widgets auf dem Dashboard.")).Style(style.TextColor(style.Palette.TextMuted))
+			ui.Button(T("Widgets verwalten")).Key("dash-manage").OnClick(func() {
 				a.setTab(TabOverview)
 			})
 		})

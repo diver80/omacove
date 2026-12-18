@@ -35,6 +35,15 @@ func (a *App) renderTabOverview() {
 					}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 				})
 				ui.Button("⋯").Key("ov-more").Tooltip(T("Weitere Aktionen")).Menu(func(m *ui.Menu) {
+					if goos == "darwin" {
+						m.Item(T("Desktop-Widgets zeigen")).OnClick(func() {
+							a.toggleDesktopPeek()
+						})
+						m.Item(T("Desktop-Widgets anordnen")).OnClick(func() {
+							a.setDesktopMode(true, true)
+						})
+						m.Separator()
+					}
 					m.Item(T("Alle in der Menüleiste zeigen")).OnClick(a.do(func() {
 						a.setAllPanelsEnabled(true)
 					}))

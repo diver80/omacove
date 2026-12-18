@@ -11,6 +11,7 @@ import (
 	"html"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -38,7 +39,7 @@ type widgetRun struct {
 	logic *widgetLogic
 	err   string // why it does not run: a compile or load error
 
-	pages map[*mygo.Page]struct{}
+	pages map[*mygo.Page]int // page → consecutive Eval failures (dropped at maxPageEvalFails)
 	kick  chan struct{}
 	stop  chan struct{}
 
@@ -143,34 +144,60 @@ func (a *App) ensureWidget(p *PanelSpec) *widgetRun {
 		return wr
 	}
 	var reload []*mygo.Page
+	var pages map[*mygo.Page]int
 	if wr != nil {
 		for pg := range wr.pages {
 			reload = append(reload, pg)
 		}
+		pages = wr.pages
+	} else {
+		pages = map[*mygo.Page]int{}
 	}
 	old := wr
-	wr = &widgetRun{id: p.ID, fp: fp, pages: map[*mygo.Page]struct{}{}, kick: make(chan struct{}, 1)}
-	if old != nil {
-		wr.pages = old.pages
-	}
-	a.eng.runs[p.ID] = wr
 	a.eng.mu.Unlock()
-	if old != nil {
-		old.halt()
-	}
 
+	// Compile and load before publishing wr into a.eng.runs so concurrent callers
+	// (such as WidgetBridge.Dispatch) never observe a half-initialized widgetRun.
+	wr = &widgetRun{id: p.ID, fp: fp, pages: pages, kick: make(chan struct{}, 1)}
 	wr.code = compileWidget(a.Config.PanelsDir, p.ID+WidgetExt, p.Source)
+	var logic *widgetLogic
 	if wr.code.Err != nil {
 		wr.err = wr.code.Err.Error()
 	} else if l, err := loadWidgetLogic(p.ID, wr.code.Code, a); err != nil {
 		wr.err = err.Error()
 	} else {
 		wr.logic = l
+		logic = l
 		id := p.ID
 		l.onState = func(st []byte) { a.pushWidgetState(id, st) }
 		wr.lastMeta = l.meta()
 		wr.stop = make(chan struct{})
-		go a.widgetLoop(wr, l, wr.stop)
+	}
+
+	a.eng.mu.Lock()
+	if cur := a.eng.runs[p.ID]; cur != nil && cur != old {
+		if cur.fp == fp {
+			a.eng.mu.Unlock()
+			if logic != nil {
+				logic.close()
+			}
+			return cur
+		}
+		old = cur
+		reload = reload[:0]
+		for pg := range cur.pages {
+			reload = append(reload, pg)
+		}
+		wr.pages = cur.pages
+	}
+	a.eng.runs[p.ID] = wr
+	a.eng.mu.Unlock()
+
+	if old != nil {
+		old.halt()
+	}
+	if logic != nil {
+		go a.widgetLoop(wr, logic, wr.stop)
 	}
 	a.noteWidgetLoaded(p, wr)
 	for _, pg := range reload {
@@ -386,16 +413,31 @@ func (a *App) pushWidgetState(id string, st []byte) {
 		pg := pg
 		go func() {
 			if _, err := pg.Eval(js); err != nil {
-				a.dropWidgetPage(id, pg)
+				a.noteWidgetPageEval(id, pg, false)
+			} else {
+				a.noteWidgetPageEval(id, pg, true)
 			}
 		}()
 	}
 }
 
-func (a *App) dropWidgetPage(id string, pg *mygo.Page) {
+const maxPageEvalFails = 3
+
+// noteWidgetPageEval keeps a page registered across transient Eval failures (e.g. while
+// reloading) and drops it only after maxPageEvalFails consecutive errors.
+func (a *App) noteWidgetPageEval(id string, pg *mygo.Page, ok bool) {
 	a.eng.mu.Lock()
 	if wr := a.eng.runs[id]; wr != nil {
-		delete(wr.pages, pg)
+		if _, exists := wr.pages[pg]; exists {
+			if ok {
+				wr.pages[pg] = 0
+			} else {
+				wr.pages[pg]++
+				if wr.pages[pg] >= maxPageEvalFails {
+					delete(wr.pages, pg)
+				}
+			}
+		}
 	}
 	a.eng.mu.Unlock()
 }
@@ -426,7 +468,7 @@ func (b *WidgetBridge) Hello(ctx context.Context, id string) (json.RawMessage, e
 		wr := a.ensureWidget(p)
 		a.eng.mu.Lock()
 		if pg != nil {
-			wr.pages[pg] = struct{}{}
+			wr.pages[pg] = 0
 		}
 		a.eng.mu.Unlock()
 		if wr.logic != nil {
@@ -480,10 +522,13 @@ func (b *WidgetBridge) Regions(ctx context.Context, rects []widgetRect) {
 	for _, r := range rects {
 		out = append(out, mygo.Rectangle{X: r.X, Y: r.Y, Width: r.Width, Height: r.Height})
 	}
-	w.SetInputRegion(out)
+	a := b.a
+	mygo.RunOnMain(func() {
+		a.setDesktopLayerRects(w, out)
+	})
 }
 
-// Move keeps where the user put a widget on the desktop (⌥-drag).
+// Move keeps where the user put a widget on the desktop (⌥-drag or edit mode).
 func (b *WidgetBridge) Move(id string, x, y int) {
 	a := b.a
 	a.updateUI(func() {
@@ -493,6 +538,15 @@ func (b *WidgetBridge) Move(id string, x, y int) {
 		}
 		p.DesktopPos = &widgetPos{X: x, Y: y}
 		_ = SavePanel(a.Config.PanelsDir, p)
+		a.refreshDesktopLayerKey(p)
+	})
+}
+
+// SetDesktopMode switches the desktop overlay between normal, peek and edit mode.
+func (b *WidgetBridge) SetDesktopMode(peek, edit bool) {
+	a := b.a
+	mygo.RunOnMain(func() {
+		a.setDesktopMode(peek, edit)
 	})
 }
 
@@ -589,6 +643,18 @@ func (a *App) widgetBundleScript(id string) string {
 // widgetDocument is the page of the widgets ids in mode (desktop: all of one display).
 func (a *App) widgetDocument(mode string, ids []string, positions map[string]widgetPos) string {
 	cfg := map[string]any{"mode": mode, "positions": positions}
+	if mode == "desktop" {
+		cfg["peek"] = a.desktopPeek
+		cfg["edit"] = a.desktopEdit
+		cfg["grid"] = desktopGridSize
+		cfg["labels"] = map[string]string{
+			"peekTitle": T("Desktop-Widgets"),
+			"editTitle": T("Widgets ziehen · Shift für frei"),
+			"arrange":   T("Anordnen"),
+			"done":      T("Fertig"),
+			"unpin":     T("Vom Desktop nehmen"),
+		}
+	}
 	if mode == "flyout" {
 		cfg["labels"] = map[string]string{
 			"refresh": T("Jetzt aktualisieren"),
@@ -616,7 +682,7 @@ func (a *App) widgetDocument(mode string, ids []string, positions map[string]wid
 				v = v[len(v)-12:]
 			}
 		}
-		b.WriteString(`<script src="` + widgetScheme + `://w/bundle/` + html.EscapeString(id) + `.js?v=` + v + `"></script>`)
+		b.WriteString(`<script src="` + widgetScheme + `://w/bundle/` + html.EscapeString(url.PathEscape(id)) + `.js?v=` + v + `"></script>`)
 	}
 	b.WriteString("</body></html>")
 	return b.String()
@@ -632,8 +698,42 @@ html, body { margin: 0; padding: 0; background: transparent; color: var(--fg);
 .ub-inline { position: relative !important; top: auto !important; left: auto !important;
   right: auto !important; bottom: auto !important; margin: 0 !important; transform: none !important;
   max-width: 100%; }
-body.mode-desktop { width: 100vw; height: 100vh; overflow: hidden; user-select: none; cursor: default; }
+body.mode-desktop { width: 100vw; height: 100vh; overflow: hidden; user-select: none; cursor: default;
+  transition: background .16s ease; }
 body.mode-desktop #root { position: static; }
+body.mode-desktop.mode-peek { background: rgba(0, 0, 0, .24); }
+body.mode-desktop.mode-edit {
+  background-color: rgba(0, 0, 0, .30);
+  background-image: radial-gradient(color-mix(in srgb, var(--fg) 22%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+body.mode-desktop.mode-edit .ub-desktop {
+  cursor: grab;
+  outline: 1.5px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 4px;
+  border-radius: 14px;
+}
+body.mode-desktop.mode-edit .ub-desktop:active { cursor: grabbing; }
+.ub-unpin { display: none; position: absolute; top: -9px; right: -9px; width: 20px; height: 20px;
+  border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+  font-size: 13px; line-height: 1; padding: 0; align-items: center; justify-content: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,.35); cursor: pointer; z-index: 20; }
+.ub-unpin:hover { background: var(--red); color: #fff; border-color: var(--red); }
+body.mode-desktop.mode-edit .ub-unpin { display: flex; }
+#omamac-desktop-bar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+  display: none; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); border: 1px solid var(--border);
+  -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 8px 28px rgba(0,0,0,.38); color: var(--fg); font-size: 12px; z-index: 50; }
+body.mode-desktop.mode-peek #omamac-desktop-bar,
+body.mode-desktop.mode-edit #omamac-desktop-bar { display: flex; }
+#omamac-desktop-bar .label { color: var(--muted); white-space: nowrap; }
+#omamac-desktop-bar button { border: 0; border-radius: 999px; padding: 4px 11px; font: inherit;
+  font-size: 11.5px; font-weight: 500; background: color-mix(in srgb, var(--fg) 12%, transparent);
+  color: var(--fg); cursor: pointer; }
+#omamac-desktop-bar button:hover { background: color-mix(in srgb, var(--fg) 20%, transparent); }
+#omamac-desktop-bar button.primary { background: var(--accent); color: var(--bg); }
+#omamac-desktop-bar button.primary:hover { filter: brightness(1.08); }
 body.mode-tile { min-height: 100vh; padding: 2px 14px 12px; background: var(--bg); overflow: auto; }
 /* on the dashboard, in the popover and a window OmaCove draws the frame: the widget's box
    fills it, without its own border, background and fixed width */
