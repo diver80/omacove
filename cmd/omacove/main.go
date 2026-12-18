@@ -17,11 +17,11 @@ import (
 func main() {
 	configPath := flag.String("config", omacove.DefaultConfigPath(), "path of the OmaCove configuration file (~/.config/omacove/config.json)")
 	startWalOnly := flag.Bool("wal", false, "open the launcher right at the start")
-	checkFile := flag.String("check", "", "check a widget file (the same as: omamac check <file>.jsx)")
+	checkFile := flag.String("check", "", "check a widget file (the same as: omacove check <file>.jsx)")
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(), "OmaCove – menu bar panels, launcher and agents.\n\nFlags:\n")
 		flag.PrintDefaults()
-		fmt.Fprint(flag.CommandLine.Output(), "\nCommands for agents and scripts: omamac help\n")
+		fmt.Fprint(flag.CommandLine.Output(), "\nCommands for agents and scripts: omacove help\n")
 	}
 	flag.Parse()
 	if *configPath == omacove.DefaultConfigPath() {

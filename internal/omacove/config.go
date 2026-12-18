@@ -83,6 +83,8 @@ type Config struct {
 	SidebarMode string `json:"sidebar_mode,omitempty"`
 	// SidebarShortcut shows and hides the sidebar.
 	SidebarShortcut string `json:"sidebar_shortcut,omitempty"`
+	// DesktopPeekShortcut raises desktop widgets above other windows (or sends them back).
+	DesktopPeekShortcut string `json:"desktop_peek_shortcut,omitempty"`
 
 	// AIRunView is what the dialog shows while the AI works: AIRunViewLog or AIRunViewProgress.
 	AIRunView string `json:"ai_run_view,omitempty"`
@@ -196,6 +198,7 @@ func DefaultConfig() *Config {
 		LauncherShortcut:     "Alt+Space",
 		SidebarMode:          SidebarAuto,
 		SidebarShortcut:      "Ctrl+Alt+W",
+		DesktopPeekShortcut:  "Ctrl+Alt+D",
 		PanelsDir:            filepath.Join(DefaultConfigDir(), "panels"),
 		DefaultPanelType:     "native",
 	}
@@ -266,6 +269,9 @@ func (c *Config) Normalize() {
 	}
 	if c.SidebarShortcut == "" {
 		c.SidebarShortcut = def.SidebarShortcut
+	}
+	if c.DesktopPeekShortcut == "" {
+		c.DesktopPeekShortcut = def.DesktopPeekShortcut
 	}
 	if c.DefaultPanelType == "" {
 		c.DefaultPanelType = "native"

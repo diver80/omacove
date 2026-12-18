@@ -136,8 +136,11 @@ type App struct {
 	usage         usageState           // the agents' plan limits (agent_usage.go)
 
 	// Widgets (widget_engine.go, widget_desktop.go)
-	eng    *widgetEngine
-	layers map[int]*desktopLayer
+	eng                 *widgetEngine
+	layers              map[int]*desktopLayer
+	desktopPeek         bool
+	desktopEdit         bool
+	desktopPeekShortcut string
 
 	// Dashboard (view_dashboard.go)
 	tileRender bool                // a tile is being built: its header drags the tile
@@ -146,15 +149,16 @@ type App struct {
 	dashSel    int
 
 	// Settings & Central Credentials Vault draft state
-	providerIdx         *ui.Signal[int] // 0 = Gemini, 1 = Claude
-	geminiAuthIdx       *ui.Signal[int] // 0 = Antigravity OAuth Login, 1 = Gemini API Key
-	geminiModel         *ui.Signal[string]
-	geminiKey           *ui.Signal[string]
-	claudeAuthIdx       *ui.Signal[int] // 0 = Anthropic API Key, 1 = Antigravity Claude, 2 = Claude CLI
-	claudeModel         *ui.Signal[string]
-	claudeKey           *ui.Signal[string]
-	shortcutText        *ui.Signal[string]
-	sidebarShortcutText *ui.Signal[string]
+	providerIdx             *ui.Signal[int] // 0 = Gemini, 1 = Claude
+	geminiAuthIdx           *ui.Signal[int] // 0 = Antigravity OAuth Login, 1 = Gemini API Key
+	geminiModel             *ui.Signal[string]
+	geminiKey               *ui.Signal[string]
+	claudeAuthIdx           *ui.Signal[int] // 0 = Anthropic API Key, 1 = Antigravity Claude, 2 = Claude CLI
+	claudeModel             *ui.Signal[string]
+	claudeKey               *ui.Signal[string]
+	shortcutText            *ui.Signal[string]
+	sidebarShortcutText     *ui.Signal[string]
+	desktopPeekShortcutText *ui.Signal[string]
 
 	vaultNewKey  *ui.Signal[string]
 	vaultNewVal  *ui.Signal[string]
@@ -287,6 +291,7 @@ func (a *App) loadSettingsDraft() {
 	a.claudeKey.Set(c.ClaudeAPIKey)
 	a.shortcutText.Set(c.LauncherShortcut)
 	a.sidebarShortcutText.Set(c.SidebarShortcut)
+	a.desktopPeekShortcutText.Set(c.DesktopPeekShortcut)
 }
 
 func (a *App) selectPanel(id string) {
@@ -768,13 +773,34 @@ func (a *App) createFloatingPanelWindow(p *PanelSpec) *mygo.Window {
 		TitleBarStyle: mygo.TitleBarHidden,
 		AlwaysOnTop:   true,
 		Vibrancy:      mygo.VibrancyGlass,
+		CornerRadius:  14,
+	}
+	onDarwinDesktop := goos == "darwin"
+	if onDarwinDesktop {
+		// On macOS, built-in and legacy HTML widgets sit on the desktop level alongside
+		// the JSX desktop layer (instead of AlwaysOnTop app windows), and become movable
+		// when arranging widgets in edit mode.
+		opts.Frameless = true
+		opts.Panel = true
+		opts.AlwaysOnTop = false
+		opts.SkipTaskbar = true
+		opts.HideWindowButtons = true
+		opts.DisableMove = true
+		opts.DisableMinimize = true
+		opts.DisableMaximize = true
+		opts.DisableFullScreen = true
+		opts.Hidden = true
+		if p.DesktopPos != nil {
+			opts.X = p.DesktopPos.X
+			opts.Y = p.DesktopPos.Y
+		}
 	}
 	var win *mygo.Window
 	if p.Type == PanelTypeJSX {
-		opts.URL = widgetURL(p.ID, "window", "1")
+		opts.URL = widgetURL(p.ID, "window", shortKey(windowKey(p)))
 		win = mygo.NewWindow(opts)
 	} else if p.Type == PanelTypeHTML {
-		// HTML has no native header: keep the macOS window buttons for closing.
+		// Outside the macOS desktop layer, HTML has no native header so keep window buttons for closing.
 		win = mygo.NewWindow(opts)
 		htmlDoc := p.HTML
 		if strings.TrimSpace(htmlDoc) == "" {
@@ -797,6 +823,39 @@ func (a *App) createFloatingPanelWindow(p *PanelSpec) *mygo.Window {
 		}))
 		win = mygo.NewWindow(opts)
 	}
+	if onDarwinDesktop {
+		win.SetVisibleOnAllWorkspaces(true)
+		a.applyDarwinDesktopWindowMode(win)
+		var saveMu sync.Mutex
+		var saveTimer *time.Timer
+		win.OnMove(func() {
+			saveMu.Lock()
+			if saveTimer != nil {
+				saveTimer.Stop()
+			}
+			saveTimer = time.AfterFunc(160*time.Millisecond, func() {
+				a.updateUI(func() {
+					if win == nil || win.IsDestroyed() || !a.desktopEdit {
+						return
+					}
+					spec := a.findPanel(panelID)
+					if spec == nil {
+						return
+					}
+					b := win.Bounds()
+					sx, sy := snapToGrid(b.X, desktopGridSize), snapToGrid(b.Y, desktopGridSize)
+					if sx != b.X || sy != b.Y {
+						win.SetPosition(sx, sy)
+					}
+					if spec.DesktopPos == nil || spec.DesktopPos.X != sx || spec.DesktopPos.Y != sy {
+						spec.DesktopPos = &widgetPos{X: sx, Y: sy}
+						_ = SavePanel(a.Config.PanelsDir, spec)
+					}
+				})
+			})
+			saveMu.Unlock()
+		})
+	}
 	win.OnClose(func(e *mygo.CloseEvent) {
 		a.unpinFloatingWidget(panelID)
 	})
@@ -815,8 +874,10 @@ func (a *App) unpinFloatingWidget(panelID string) {
 	if rt, ok := a.runtimes[panelID]; ok {
 		rt.floating = nil // the window is closing itself
 	}
-	a.toast(T("Widget „") + p.Title + T("“ geschlossen – über den Schalter „Widget“ wieder anpinnen"))
-	a.updateUI(func() {})
+	a.toast(T("Widget „") + p.Title + T("“ geschlossen – über den Schalter „Desktop“ wieder anpinnen"))
+	a.updateUI(func() {
+		a.syncDesktopLayers()
+	})
 }
 
 func (a *App) pushHTMLPanelUpdate(rt *panelRuntime) {

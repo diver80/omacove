@@ -45,6 +45,7 @@ func (a *App) initSignals() {
 	a.claudeKey = str()
 	a.shortcutText = str()
 	a.sidebarShortcutText = str()
+	a.desktopPeekShortcutText = str()
 	a.vaultNewKey = str()
 	a.vaultNewVal = str()
 	a.vaultNewDesc = str()
