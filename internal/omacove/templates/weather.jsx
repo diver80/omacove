@@ -3,7 +3,11 @@ import { css } from "uebersicht"
 
 export const meta = { title: "Weather", icon: "⛅", subtitle: "Current weather (wttr.in)", size: "small" }
 
-export const command = "curl -s --max-time 10 'https://wttr.in/?format=j1'"
+export const command = (dispatch) =>
+  fetch("https://wttr.in/?format=j1")
+    .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    .then((output) => dispatch({ type: "UB/COMMAND_RAN", output, error: null }))
+    .catch((e) => dispatch({ type: "UB/COMMAND_RAN", output: "", error: String(e) }))
 export const refreshFrequency = 15 * 60 * 1000
 
 const parse = (output) => {

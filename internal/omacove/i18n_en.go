@@ -625,4 +625,8 @@ var enMessages = map[string]string{
 	"Keine Widgets auf dem Desktop – schalte in der Widget-Liste „Desktop“ ein":                                                                                              "No widgets on the desktop – enable “Desktop” in the widget list",
 	"Kürzel um Desktop-Widgets nach vorn zu holen, mit Enter übernehmen":                                                                                                     "Shortcut to bring desktop widgets to the front, press Enter to apply",
 	"Holt alle Desktop-Widgets kurz über offene Fenster (Esc oder Klick daneben schließt). Im Anordnen-Modus rasten Widgets am Raster ein; Shift erlaubt freies Platzieren.": "Briefly raises all desktop widgets above open windows (Esc or clicking outside dismisses). In arrange mode, widgets snap to the grid; hold Shift for free placement.",
+	"Shell-Befehle sind auf Mobilgeräten nicht verfügbar":                                                                                                                    "Shell commands are not available on mobile devices",
+	"+ Neu":                "+ New",
+	"← Zurück":             "← Back",
+	"%d auf dem Dashboard": "%d on the dashboard",
 }

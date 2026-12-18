@@ -167,8 +167,31 @@ func textButton(key, label string, onClick func()) ui.Element {
 		})
 }
 
+// isNarrow reports whether the current window should use the compact single-column
+// mobile layout (always on Android/iOS, or below 760 dp wide).
+func isNarrow(c *ui.Context) bool {
+	if isMobile() {
+		return true
+	}
+	if c == nil {
+		return false
+	}
+	w := c.Size().Get().Width
+	return w > 0 && w < 760
+}
+
 // dialogWidth lets a dialog's panel hold content of width w: mygo's dialogs are
-// at most 560 points wide, padding included, by default.
+// at most 560 points wide, padding included, by default. On narrow/mobile screens
+// the dialog shrinks to fit inside the viewport.
 func dialogWidth(panel ui.Element, w float32) {
-	panel.Style(style.MaxWidth(w + 40))
+	c := ui.Current()
+	panel.Style(style.Dynamic(func() style.Attr {
+		maxW := w + 40
+		if c != nil {
+			if vw := c.Size().Get().Width; vw > 0 && vw-24 < maxW {
+				maxW = max(vw-24, 240)
+			}
+		}
+		return style.MaxWidth(maxW)
+	}))
 }

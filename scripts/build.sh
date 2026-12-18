@@ -31,6 +31,7 @@ while [ $# -gt 0 ]; do
     mac|macos|darwin) TARGETS+=(darwin/universal) ;;
     linux) TARGETS+=(linux/amd64 linux/arm64) ;;
     windows|win) TARGETS+=(windows/amd64 windows/arm64) ;;
+    android) TARGETS+=(android/arm64) ;;
     */*) TARGETS+=("$1") ;;
     *) echo "Unknown platform or flag: $1" >&2; usage 2 ;;
   esac
@@ -76,5 +77,5 @@ for t in "${UNIQUE[@]}"; do
   dir="${OUT}/${t%/*}-${t#*/}"
   [ -d "${dir}" ] || { echo "  ${t}: nothing built" >&2; continue; }
   find "${dir}" -maxdepth 1 \( -name '*.dmg' -o -name '*.app' -o -name '*.deb' -o -name '*.tar.gz' \
-    -o -name '*.exe' -o -name PKGBUILD -o \( -type f -perm -u+x -name omamac \) \) | sort | sed 's/^/  /'
+    -o -name '*.exe' -o -name '*.apk' -o -name '*.aab' -o -name PKGBUILD -o \( -type f -perm -u+x -name omamac \) \) | sort | sed 's/^/  /'
 done

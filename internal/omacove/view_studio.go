@@ -18,19 +18,35 @@ func (a *App) RenderStudioView() {
 	}
 	a.toasts = nil
 
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
-		a.renderTopBar()
+	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background))
+	if isMobile() {
+		safe := c.SafeArea()
+		root.Style(style.Dynamic(func() style.Attr {
+			in := safe.Get()
+			return style.Padding(in.Top, in.Right, in.Bottom, in.Left)
+		}))
+	}
+	narrow := func() bool { return isNarrow(c) }
+	root.Children(func() {
+		ui.DynamicOn(narrow, func(n bool) {
+			a.renderTopBar(n)
+		})
 		ui.Divider()
 
 		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			liveOn(a, a.activeTab.Get, func(StudioTab) {
-				if a.sidebarCollapsed() {
-					a.renderSidebarRail()
-				} else {
-					a.renderStudioSidebar()
+			ui.DynamicOn(narrow, func(n bool) {
+				if n {
+					return
 				}
+				liveOn(a, a.activeTab.Get, func(StudioTab) {
+					if a.sidebarCollapsed() {
+						a.renderSidebarRail()
+					} else {
+						a.renderStudioSidebar()
+					}
+				})
+				ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(style.Palette.Border))
 			})
-			ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(style.Palette.Border))
 
 			// Each view keeps its own live sections, so its text inputs keep the
 			// focus while the app's state changes.
@@ -67,6 +83,14 @@ func (a *App) RenderStudioView() {
 				ui.Button("✕").Key("status-dismiss").Tooltip(T("Ausblenden")).OnClick(a.do(a.clearStatus))
 			})
 		})
+
+		ui.DynamicOn(narrow, func(n bool) {
+			if !n {
+				return
+			}
+			ui.Divider()
+			a.renderBottomBar()
+		})
 	})
 
 	ui.Shortcut(ui.Cmd, ui.KeyBackslash, a.do(a.toggleSidebar))
@@ -75,21 +99,29 @@ func (a *App) RenderStudioView() {
 	a.renderAIRunDialog()
 }
 
-func (a *App) renderTopBar() {
-	ui.Row().Style(style.Width(style.Fill), style.Padding(10, 16), style.Gap(10), style.Align(style.Center), style.Background(style.Palette.Surface)).Children(func() {
-		ui.Button("☰").Key("hdr-sidebar").
-			Tooltip(func() string {
-				a.rev.Get()
-				a.activeTab.Get()
-				if a.sidebarCollapsed() {
-					return T("Seitenleiste ausklappen (⌘\\)")
-				}
-				return T("Seitenleiste einklappen (⌘\\)")
-			}).
-			OnClick(a.do(a.toggleSidebar))
+func (a *App) renderTopBar(narrow bool) {
+	padX := float32(16)
+	if narrow {
+		padX = 12
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Padding(10, padX), style.Gap(10), style.Align(style.Center), style.Background(style.Palette.Surface)).Children(func() {
+		if !narrow {
+			ui.Button("☰").Key("hdr-sidebar").
+				Tooltip(func() string {
+					a.rev.Get()
+					a.activeTab.Get()
+					if a.sidebarCollapsed() {
+						return T("Seitenleiste ausklappen (⌘\\)")
+					}
+					return T("Seitenleiste einklappen (⌘\\)")
+				}).
+				OnClick(a.do(a.toggleSidebar))
+		}
 		ui.Text("OmaCove").Style(style.FontSize(15), style.FontWeight(style.Bold))
-		ui.Text(versionLabel()).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).
-			Tooltip(T("Installierte Version – Updates unter Einstellungen → Allgemein"))
+		if !narrow {
+			ui.Text(versionLabel()).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).
+				Tooltip(T("Installierte Version – Updates unter Einstellungen → Allgemein"))
+		}
 		ui.Spacer()
 		a.live(func() {
 			if !a.busy {
@@ -97,7 +129,9 @@ func (a *App) renderTopBar() {
 			}
 			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				ui.Spinner().Style(style.Width(14), style.Height(14))
-				ui.Text(a.busyLabel).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				if !narrow {
+					ui.Text(a.busyLabel).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				}
 				if a.aiRun != nil {
 					ui.Show(func() bool { return !a.showAIRun.Get() }, func() {
 						textButton("hdr-ai-show", T("Ausgabe ansehen"), func() { a.showAIRun.Set(true) })
@@ -105,12 +139,61 @@ func (a *App) renderTopBar() {
 				}
 			})
 		})
-		ui.Button("?").Key("hdr-help-btn").Tooltip(T("Kurzanleitung")).OnClick(func() {
-			a.showHelpModal.Set(true)
-		})
-		ui.PrimaryButton(T("+ Neues Widget")).Key("hdr-new-panel").
+		if !narrow {
+			ui.Button("?").Key("hdr-help-btn").Tooltip(T("Kurzanleitung")).OnClick(func() {
+				a.showHelpModal.Set(true)
+			})
+		}
+		newLabel := T("+ Neues Widget")
+		if narrow {
+			newLabel = T("+ Neu")
+		}
+		ui.PrimaryButton(newLabel).Key("hdr-new-panel").
 			Disabled(func() bool { a.rev.Get(); return a.busy }).
 			OnClick(func() { a.openCreate("") })
+	})
+}
+
+// renderBottomBar is the mobile/narrow navigation bar across the bottom of the screen.
+func (a *App) renderBottomBar() {
+	items := []struct {
+		tab          StudioTab
+		glyph, label string
+	}{
+		{TabDashboard, "▦", "Dashboard"},
+		{TabOverview, "☷", "Widgets"},
+		{TabStore, "✦", T("Galerie")},
+		{TabSettings, "⚙", T("Einstellungen")},
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Height(58), style.Background(style.Palette.Surface), style.Padding(4, 6), style.Gap(2), style.Align(style.Center)).Children(func() {
+		for _, it := range items {
+			tab, glyph, label := it.tab, it.glyph, it.label
+			active := func() bool { return a.activeTab.Get() == tab }
+			ui.ButtonBase().Key("bot-"+studioTabIDs[tab]).
+				Style(style.Grow(1), style.Basis(0), style.Height(style.Fill), style.Radius(10),
+					style.Direction(style.Vertical), style.Justify(style.Center), style.Align(style.Center), style.Gap(2),
+					style.Background(func() style.Color {
+						if active() {
+							return style.Palette.Accent.Alpha(0.14)
+						}
+						return style.Transparent
+					})).
+				OnClick(func() { a.setTab(tab) }).
+				Children(func() {
+					ui.Text(glyph).Style(style.FontSize(17), style.TextColor(func() style.Color {
+						if active() {
+							return style.Palette.Accent
+						}
+						return style.Palette.TextMuted
+					}))
+					ui.Text(label).Style(style.FontSize(10.5), style.SingleLine(true), style.TextColor(func() style.Color {
+						if active() {
+							return style.Palette.Accent
+						}
+						return style.Palette.TextMuted
+					}))
+				})
+		}
 	})
 }
 
@@ -171,7 +254,7 @@ func (a *App) renderHelpModal() {
 	ui.Dialog(a.showHelpModal, func(panel ui.Element) {
 		panel.Key("help")
 		dialogWidth(panel, 520)
-		ui.Column().Style(style.Width(520), style.Gap(14)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(520), style.Gap(14)).Children(func() {
 			ui.Text(T("So funktioniert OmaCove")).Style(style.FontSize(18), style.FontWeight(style.Bold))
 			steps := []struct{ title, text string }{
 				{"Widgets", T("Jedes Widget ist eine .jsx-Datei im Widget-Ordner (Übersicht-Format). Es zeigt sich auf dem Desktop, im Dashboard und – wenn du willst – in der Menüleiste. Mit ⌥ gedrückt ziehst du es auf dem Desktop an seinen Platz.")},

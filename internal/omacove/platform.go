@@ -28,6 +28,11 @@ import (
 // goos is the system OmaCove runs on; tests set it to cover the others.
 var goos = runtime.GOOS
 
+func isMobile() bool { return goos == "android" || goos == "ios" }
+
+// IsMobile reports whether OmaCove runs on a mobile platform (Android or iOS).
+func IsMobile() bool { return isMobile() }
+
 // scriptShell runs panel commands, action buttons and the agents' terminal scripts:
 // zsh on macOS, as ever; elsewhere zsh too when it is there (panels are written for
 // it), else bash (Omarchy's), else sh.

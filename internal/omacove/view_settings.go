@@ -53,7 +53,9 @@ func (a *App) renderTabSettings() {
 					a.renderAISettings()
 					a.renderJiraSettings()
 					a.renderVaultSettings()
-					a.renderLauncherSettings()
+					if !isMobile() {
+						a.renderLauncherSettings()
+					}
 					a.renderGeneralSettings()
 				})
 			})
@@ -391,55 +393,57 @@ func (a *App) renderWidgetSettings() {
 						Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				})
 			})
-			ui.Field(T("Seitenleiste"), func() {
-				ui.Column().Style(s.Gap(6)).Children(func() {
-					modes := []string{SidebarAuto, SidebarAlways, SidebarHotkey, SidebarOff}
-					names := []string{T("Automatisch – an den rechten Rand zeigen"), T("Immer sichtbar"), T("Nur per Tastenkürzel"), T("Aus")}
-					cur := ui.NewSignal(names[0])
-					followState(a, cur, func() string {
-						name := names[0]
-						for i, m := range modes {
-							if m == a.Config.SidebarMode {
-								name = names[i]
-							}
-						}
-						return name
-					})
-					ui.Select(cur, names).Key("cfg-sidebar").Style(s.Width(300)).OnChange(a.do(func() {
-						for i, n := range names {
-							if n == cur.Peek() {
-								a.Config.SidebarMode = modes[i]
-							}
-						}
-						_ = SaveConfig(a.ConfigPath, a.Config)
-						a.closeSidebar() // its page and visibility follow the mode
-						a.syncAllPanelRuntimes()
-					}))
-					ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-						ui.TextInput(a.sidebarShortcutText).Placeholder("Ctrl+Alt+W").OnSubmit(a.do(func() {
-							next := strings.TrimSpace(a.sidebarShortcutText.Peek())
-							if next == "" {
-								a.sidebarShortcutText.Set(a.Config.SidebarShortcut)
-								return
-							}
-							if next != a.Config.SidebarShortcut {
-								a.Config.SidebarShortcut = next
-								_ = SaveConfig(a.ConfigPath, a.Config)
-								a.syncSidebarShortcut()
-								if a.sidebar != nil && a.sidebar.shortcut == next {
-									a.toast(T("Seitenleiste: ") + shortcutLabel(next))
-								} else {
-									a.toast(T("⚠️ Kürzel „") + next + T("“ ließ sich nicht registrieren"))
+			if !isMobile() {
+				ui.Field(T("Seitenleiste"), func() {
+					ui.Column().Style(s.Gap(6)).Children(func() {
+						modes := []string{SidebarAuto, SidebarAlways, SidebarHotkey, SidebarOff}
+						names := []string{T("Automatisch – an den rechten Rand zeigen"), T("Immer sichtbar"), T("Nur per Tastenkürzel"), T("Aus")}
+						cur := ui.NewSignal(names[0])
+						followState(a, cur, func() string {
+							name := names[0]
+							for i, m := range modes {
+								if m == a.Config.SidebarMode {
+									name = names[i]
 								}
 							}
-						})).Key("cfg-sidebar-shortcut").Style(s.Width(160))
+							return name
+						})
+						ui.Select(cur, names).Key("cfg-sidebar").Style(s.Width(300)).OnChange(a.do(func() {
+							for i, n := range names {
+								if n == cur.Peek() {
+									a.Config.SidebarMode = modes[i]
+								}
+							}
+							_ = SaveConfig(a.ConfigPath, a.Config)
+							a.closeSidebar() // its page and visibility follow the mode
+							a.syncAllPanelRuntimes()
+						}))
+						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+							ui.TextInput(a.sidebarShortcutText).Placeholder("Ctrl+Alt+W").OnSubmit(a.do(func() {
+								next := strings.TrimSpace(a.sidebarShortcutText.Peek())
+								if next == "" {
+									a.sidebarShortcutText.Set(a.Config.SidebarShortcut)
+									return
+								}
+								if next != a.Config.SidebarShortcut {
+									a.Config.SidebarShortcut = next
+									_ = SaveConfig(a.ConfigPath, a.Config)
+									a.syncSidebarShortcut()
+									if a.sidebar != nil && a.sidebar.shortcut == next {
+										a.toast(T("Seitenleiste: ") + shortcutLabel(next))
+									} else {
+										a.toast(T("⚠️ Kürzel „") + next + T("“ ließ sich nicht registrieren"))
+									}
+								}
+							})).Key("cfg-sidebar-shortcut").Style(s.Width(160))
 
-						ui.Text(T("Kürzel zum Ein- und Ausblenden, mit Enter übernehmen")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+							ui.Text(T("Kürzel zum Ein- und Ausblenden, mit Enter übernehmen")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+						})
+						ui.Text(T("Ein Icon pro Widget am rechten Rand des Hauptbildschirms; ein Klick öffnet das Widget daneben. Welche Widgets: Spalte „Seite“ in der Widget-Liste.")).
+							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 					})
-					ui.Text(T("Ein Icon pro Widget am rechten Rand des Hauptbildschirms; ein Klick öffnet das Widget daneben. Welche Widgets: Spalte „Seite“ in der Widget-Liste.")).
-						Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				})
-			})
+			}
 			if goos == "darwin" {
 				ui.Field(T("Desktop-Widgets"), func() {
 					ui.Column().Style(s.Gap(6)).Children(func() {

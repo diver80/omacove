@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -90,6 +92,7 @@ func loadWidgetLogic(id, code string, host logicHost) (*widgetLogic, error) {
 	}
 	_ = vm.Set("clearTimeout", clear)
 	_ = vm.Set("clearInterval", clear)
+	_ = vm.Set("fetch", l.fetchAsync)
 
 	host2 := vm.NewObject()
 	_ = host2.Set("run", func(wid, cmd string) goja.Value { return l.runAsync(cmd) })
@@ -241,6 +244,92 @@ func (l *widgetLogic) runAsync(cmd string) goja.Value {
 				return reject(l.vm.NewGoError(err))
 			}
 			return resolve(out)
+		})
+	}()
+	return l.vm.ToValue(p)
+}
+
+var widgetHTTPClient = &http.Client{Timeout: 15 * time.Second}
+
+const maxWidgetFetchBytes = 4 << 20
+
+// fetchAsync provides a minimal fetch(url, init) in the goja widget runtime so widgets
+// can call HTTP/HTTPS APIs without spawning curl (works on macOS, Linux, Windows and Android).
+func (l *widgetLogic) fetchAsync(call goja.FunctionCall) goja.Value {
+	p, resolve, reject := l.vm.NewPromise()
+	rawURL := strings.TrimSpace(call.Argument(0).String())
+	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
+		_ = reject(l.vm.NewTypeError("fetch only supports http:// and https:// URLs"))
+		return l.vm.ToValue(p)
+	}
+	method := http.MethodGet
+	var bodyStr string
+	headers := map[string]string{}
+	if initArg := call.Argument(1); initArg != nil && !goja.IsUndefined(initArg) && !goja.IsNull(initArg) {
+		if obj, ok := initArg.(*goja.Object); ok {
+			if m := obj.Get("method"); m != nil && !goja.IsUndefined(m) && !goja.IsNull(m) {
+				method = strings.ToUpper(strings.TrimSpace(m.String()))
+			}
+			if b := obj.Get("body"); b != nil && !goja.IsUndefined(b) && !goja.IsNull(b) {
+				bodyStr = b.String()
+			}
+			if h := obj.Get("headers"); h != nil && !goja.IsUndefined(h) && !goja.IsNull(h) {
+				if ho, ok := h.(*goja.Object); ok {
+					for _, k := range ho.Keys() {
+						headers[k] = ho.Get(k).String()
+					}
+				}
+			}
+		}
+	}
+	go func() {
+		var bodyReader io.Reader
+		if bodyStr != "" {
+			bodyReader = strings.NewReader(bodyStr)
+		}
+		req, err := http.NewRequest(method, rawURL, bodyReader)
+		if err == nil {
+			for k, v := range headers {
+				req.Header.Set(k, v)
+			}
+			if req.Header.Get("User-Agent") == "" {
+				req.Header.Set("User-Agent", "OmaCove")
+			}
+		}
+		var resp *http.Response
+		var data []byte
+		if err == nil {
+			resp, err = widgetHTTPClient.Do(req)
+		}
+		if err == nil {
+			data, err = io.ReadAll(io.LimitReader(resp.Body, maxWidgetFetchBytes))
+			_ = resp.Body.Close()
+		}
+		_ = l.do(func() error {
+			if err != nil {
+				return reject(l.vm.NewGoError(err))
+			}
+			text := string(data)
+			res := l.vm.NewObject()
+			_ = res.Set("ok", resp.StatusCode >= 200 && resp.StatusCode < 300)
+			_ = res.Set("status", resp.StatusCode)
+			_ = res.Set("statusText", resp.Status)
+			_ = res.Set("text", func() goja.Value {
+				tp, tres, _ := l.vm.NewPromise()
+				_ = tres(text)
+				return l.vm.ToValue(tp)
+			})
+			_ = res.Set("json", func() goja.Value {
+				jp, jres, jrej := l.vm.NewPromise()
+				var v any
+				if jerr := json.Unmarshal(data, &v); jerr != nil {
+					_ = jrej(l.vm.NewGoError(jerr))
+				} else {
+					_ = jres(v)
+				}
+				return l.vm.ToValue(jp)
+			})
+			return resolve(res)
 		})
 	}()
 	return l.vm.ToValue(p)

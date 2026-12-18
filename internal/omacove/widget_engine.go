@@ -279,6 +279,14 @@ func (a *App) widgetRunOnce(wr *widgetRun, l *widgetLogic, shell string, isFunc 
 			runErr = err.Error()
 		}
 	case shell != "":
+		if isMobile() {
+			if !wr.heldNoted {
+				wr.heldNoted = true
+				l.commandRan("", T("Shell-Befehle sind auf Mobilgeräten nicht verfügbar"))
+				a.afterWidgetRun(wr, l, "")
+			}
+			return
+		}
 		start := time.Now()
 		out, errText, exit := a.execWidgetShell(wr.id, shell)
 		l.commandRan(out, errText)
@@ -364,6 +372,9 @@ func runWidgetShell(dir string, extraEnv []string, cmdStr string) (out, errText 
 // ---- logicHost: what a widget's code reaches from OmaCove's engine ----
 
 func (a *App) runWidgetCommand(id, cmd string) (string, error) {
+	if isMobile() {
+		return "", errors.New(T("Shell-Befehle sind auf Mobilgeräten nicht verfügbar"))
+	}
 	wr := a.eng.get(id)
 	if wr == nil || !a.widgetAllowed(id, wr.fp) {
 		return "", errors.New(T("Wartet auf deine Freigabe in OmaCove"))

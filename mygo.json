@@ -36,5 +36,11 @@
       "libayatana-appindicator3-1"
     ],
     "command": "omamac"
+  },
+  "android": {
+    "minSdk": 26,
+    "abis": [
+      "arm64"
+    ]
   }
 }
