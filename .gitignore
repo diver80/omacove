@@ -1,6 +1,7 @@
 /build/
 /build.noindex/
 /dist/
+/.mygo/
 /omamac
 /bin/
 .DS_Store

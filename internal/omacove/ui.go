@@ -73,7 +73,8 @@ type App struct {
 	desktop    bool      // StartDesktopServices ran: trays and windows may be created
 	walBlurAt  time.Time // when the launcher last hid because it lost the focus
 
-	activeTab *ui.Signal[StudioTab]
+	activeTab        *ui.Signal[StudioTab]
+	mobileDetailOpen *ui.Signal[bool]
 
 	panels       []*PanelSpec
 	runtimes     map[string]*panelRuntime
@@ -349,6 +350,14 @@ func (a *App) setAllPanelsEnabled(enabled bool) {
 func (a *App) StartDesktopServices(studioWin *mygo.Window) {
 	a.studioWin = studioWin
 	a.desktop = true
+	if isMobile() {
+		setLogPath(defaultLogPath())
+		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { a.quitting = true })
+		a.syncAllPanelRuntimes()
+		go a.backgroundRefreshLoop()
+		logf("app", "OmaCove %s started on %s, %d panels", versionLabel(), goos, len(a.panels))
+		return
+	}
 	refreshLaunchAtLogin()
 
 	// 1. Create the floating Wal-Panel (hidden initially, summoned via global shortcut or tray)
@@ -554,8 +563,8 @@ func (a *App) syncAllPanelRuntimes() {
 		} else {
 			rt.spec = p
 		}
-		if !a.desktop {
-			continue // tests and `omacove -check`: no menu bar or windows
+		if !a.desktop || isMobile() {
+			continue // tests, `omacove -check` and mobile: no menu bar or floating windows
 		}
 
 		// Sync Menubar Tray; on Linux not while Waybar's module shows the panel.

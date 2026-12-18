@@ -46,9 +46,11 @@ func main() {
 		mygo.App.SetVersion("dev")
 	}
 
-	// Signed auto-updates from GitHub releases (diver80/omacove, see mygo.json "updates").
-	// In development builds the updater is disabled and stays silent.
-	mygo.Use(updater.Plugin)
+	if !omacove.IsMobile() {
+		// Signed auto-updates from GitHub releases (diver80/omacove, see mygo.json "updates").
+		// On Android, updates are handled externally (e.g. Obtainium).
+		mygo.Use(updater.Plugin)
+	}
 
 	appState, err := omacove.NewApp(*configPath)
 	if err != nil {
@@ -64,32 +66,37 @@ func main() {
 	mygo.App.OnOpenFile(func(path string) { appState.OpenImportFile(path) })
 	mygo.App.OnSecondInstance(func(args []string, _ string) { appState.HandleOpen(args) })
 
-	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout},
-			updater.MenuItem(),
-			mygo.Separator(),
-			{Role: mygo.RoleHide},
-			{Role: mygo.RoleHideOthers},
-			{Role: mygo.RoleUnhide},
-			mygo.Separator(),
-			{Role: mygo.RoleQuit},
-		}},
-		{Role: mygo.RoleEditMenu},
-		{Role: mygo.RoleWindowMenu},
-	}))
+	if !omacove.IsMobile() {
+		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+			{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
+				{Role: mygo.RoleAbout},
+				updater.MenuItem(),
+				mygo.Separator(),
+				{Role: mygo.RoleHide},
+				{Role: mygo.RoleHideOthers},
+				{Role: mygo.RoleUnhide},
+				mygo.Separator(),
+				{Role: mygo.RoleQuit},
+			}},
+			{Role: mygo.RoleEditMenu},
+			{Role: mygo.RoleWindowMenu},
+		}))
+	}
 
 	mygo.App.WhenReady(func() {
 		appState.SyncLanguage()
-		studioWin := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "OmaCove",
-			Width:     1320,
-			Height:    840,
-			MinWidth:  980,
-			MinHeight: 640,
-			StateKey:  "omamac-studio-main",
-			Content:   ui.View(omacove.Localized(appState.RenderStudioView)),
-		})
+		winOpts := mygo.WindowOptions{
+			Title:    "OmaCove",
+			Width:    1320,
+			Height:   840,
+			StateKey: "omamac-studio-main",
+			Content:  ui.View(omacove.Localized(appState.RenderStudioView)),
+		}
+		if !omacove.IsMobile() {
+			winOpts.MinWidth = 980
+			winOpts.MinHeight = 640
+		}
+		studioWin := mygo.NewWindow(winOpts)
 		appState.StartDesktopServices(studioWin)
 		if *startWalOnly {
 			appState.ToggleWalPanel()

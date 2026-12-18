@@ -33,6 +33,9 @@ type secretValue struct{ name, value string }
 var appLog = &appLogger{path: defaultLogPath()}
 
 func defaultLogPath() string {
+	if isMobile() {
+		return filepath.Join(DefaultConfigDir(), "omacove.log")
+	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return ""

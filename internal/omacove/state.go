@@ -26,6 +26,7 @@ func (a *App) initSignals() {
 
 	a.rev = ui.NewSignal(uint64(0))
 	a.activeTab = ui.NewSignal(TabDashboard)
+	a.mobileDetailOpen = flag()
 	a.selectedPanelID = str()
 
 	a.panelFilter = str()

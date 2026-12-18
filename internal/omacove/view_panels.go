@@ -22,7 +22,8 @@ const (
 // renderTabOverview is the main view: the panels on the left, one line each with
 // its two switches, and the chosen panel's preview and actions on the right.
 func (a *App) renderTabOverview() {
-	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(20), s.Gap(20)).Children(func() {
+	c := ui.Current()
+	renderListCol := func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(14)).Children(func() {
 			// pageHeader's look, with the counts following the panels.
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -30,6 +31,9 @@ func (a *App) renderTabOverview() {
 					ui.Text("Widgets").Style(s.FontSize(19), s.FontWeight(s.Bold), s.SingleLine(true))
 					ui.Text(func() string {
 						a.rev.Get()
+						if isMobile() {
+							return fmt.Sprintf(T("%d auf dem Dashboard"), len(a.dashboardPanels()))
+						}
 						enabledCnt, floatingCnt := a.countEnabledPanels()
 						return fmt.Sprintf(T("%d in der Seitenleiste · %d auf dem Desktop · %d in der Menüleiste · %d auf dem Dashboard"), len(a.sidebarPanels()), floatingCnt, enabledCnt, len(a.dashboardPanels()))
 					}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
@@ -44,20 +48,24 @@ func (a *App) renderTabOverview() {
 						})
 						m.Separator()
 					}
-					m.Item(T("Alle in der Menüleiste zeigen")).OnClick(a.do(func() {
-						a.setAllPanelsEnabled(true)
-					}))
-					m.Item(T("Alle aus der Menüleiste nehmen")).OnClick(a.do(func() {
-						a.setAllPanelsEnabled(false)
-					}))
-					m.Separator()
+					if !isMobile() {
+						m.Item(T("Alle in der Menüleiste zeigen")).OnClick(a.do(func() {
+							a.setAllPanelsEnabled(true)
+						}))
+						m.Item(T("Alle aus der Menüleiste nehmen")).OnClick(a.do(func() {
+							a.setAllPanelsEnabled(false)
+						}))
+						m.Separator()
+					}
 					m.Item(T("Alle jetzt aktualisieren")).OnClick(func() {
 						a.refreshAllNow()
 					})
-					m.Separator()
-					m.Item(T("Widget-Ordner im Finder zeigen")).OnClick(func() {
-						openPath(a.Config.PanelsDir, false)
-					})
+					if !isMobile() {
+						m.Separator()
+						m.Item(T("Widget-Ordner im Finder zeigen")).OnClick(func() {
+							openPath(a.Config.PanelsDir, false)
+						})
+					}
 					m.Separator()
 					m.Item(T("Eigene Widgets teilen …")).OnClick(a.do(func() {
 						a.openExport(a.panels)
@@ -72,7 +80,31 @@ func (a *App) renderTabOverview() {
 			})
 			a.renderPanelList("ov", true)
 		})
-		a.renderPanelDetail()
+	}
+	type ovLayout struct{ narrow, detail bool }
+	ui.DynamicOn(func() ovLayout {
+		n := isNarrow(c)
+		return ovLayout{narrow: n, detail: n && a.mobileDetailOpen.Get()}
+	}, func(l ovLayout) {
+		if !l.narrow {
+			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(20), s.Gap(20)).Children(func() {
+				renderListCol()
+				a.renderPanelDetail(false)
+			})
+			return
+		}
+		if !l.detail {
+			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(12)).Children(renderListCol)
+			return
+		}
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill)).Children(func() {
+				ui.Button(T("← Zurück")).Key("ov-back").OnClick(func() {
+					a.mobileDetailOpen.Set(false)
+				})
+			})
+			a.renderPanelDetail(true)
+		})
 	})
 	// ⌘⌫ deletes the chosen panel (a focused text field keeps the keys for itself).
 	ui.Shortcut(ui.Cmd, ui.KeyBackspace, func() {
@@ -118,15 +150,17 @@ func (a *App) renderPanelList(prefix string, selectable bool) {
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 12), s.Align(s.Center), s.Gap(6)).Children(func() {
 			ui.Row().Style(s.Grow(1))
-			fixedCell(sideColWidth, func() {
-				ui.Text(T("Seite")).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted)).Tooltip(T("Seitenleiste am rechten Bildschirmrand"))
-			})
-			fixedCell(widgetColWidth, func() {
-				ui.Text("Desktop").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
-			})
-			fixedCell(trayColWidth, func() {
-				ui.Text(T("Menü")).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted)).Tooltip(T("Menüleiste"))
-			})
+			if !isMobile() {
+				fixedCell(sideColWidth, func() {
+					ui.Text(T("Seite")).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted)).Tooltip(T("Seitenleiste am rechten Bildschirmrand"))
+				})
+				fixedCell(widgetColWidth, func() {
+					ui.Text("Desktop").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+				})
+				fixedCell(trayColWidth, func() {
+					ui.Text(T("Menü")).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted)).Tooltip(T("Menüleiste"))
+				})
+			}
 			fixedCell(dashColWidth, func() {
 				ui.Text("Dash").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted)).Tooltip("Dashboard")
 			})
@@ -222,7 +256,10 @@ func (a *App) renderPanelRow(prefix string, p *PanelSpec, selectable bool) {
 		})).
 		OnHover(func(in bool) { hovered.Set(in) })
 	if selectable {
-		row.Style(s.Cursor(s.CursorPointer)).OnClick(func() { a.selectPanel(p.ID) })
+		row.Style(s.Cursor(s.CursorPointer)).OnClick(func() {
+			a.selectPanel(p.ID)
+			a.mobileDetailOpen.Set(true)
+		})
 		row.ContextMenu(func(m *ui.Menu) { a.panelMenuItems(m, p) })
 	}
 	row.Children(func() {
@@ -253,37 +290,39 @@ func (a *App) renderPanelRow(prefix string, p *PanelSpec, selectable bool) {
 				})
 			})
 		})
-		fixedCell(sideColWidth, func() {
-			compactTogglePill(prefix+"-sw-side-"+p.ID, on(func() bool { return inSidebar(p) }), "▐", T("In der Seitenleiste anzeigen"), a.do(func() {
-				next := !inSidebar(p)
-				p.Sidebar = &next
-				msg := fmt.Sprintf(T("„%s“ aus der Seitenleiste genommen"), p.Title)
-				if next {
-					msg = fmt.Sprintf(T("„%s“ in der Seitenleiste"), p.Title)
-				}
-				a.persistPanelToggle(p, msg)
-			}))
-		})
-		fixedCell(widgetColWidth, func() {
-			compactTogglePill(prefix+"-sw-float-"+p.ID, on(func() bool { return p.PinnedFloating }), "❐", T("Auf dem Desktop anzeigen"), a.do(func() {
-				p.PinnedFloating = !p.PinnedFloating
-				msg := fmt.Sprintf(T("„%s“ vom Desktop genommen"), p.Title)
-				if p.PinnedFloating {
-					msg = fmt.Sprintf(T("„%s“ auf dem Desktop"), p.Title)
-				}
-				a.persistPanelToggle(p, msg)
-			}))
-		})
-		fixedCell(trayColWidth, func() {
-			compactTogglePill(prefix+"-sw-tray-"+p.ID, on(func() bool { return p.Enabled }), "⌃", T("In der Menüleiste anzeigen"), a.do(func() {
-				p.Enabled = !p.Enabled
-				msg := T("„") + p.Title + T("“ aus der Menüleiste genommen")
-				if p.Enabled {
-					msg = T("„") + p.Title + T("“ in der Menüleiste")
-				}
-				a.persistPanelToggle(p, msg)
-			}))
-		})
+		if !isMobile() {
+			fixedCell(sideColWidth, func() {
+				compactTogglePill(prefix+"-sw-side-"+p.ID, on(func() bool { return inSidebar(p) }), "▐", T("In der Seitenleiste anzeigen"), a.do(func() {
+					next := !inSidebar(p)
+					p.Sidebar = &next
+					msg := fmt.Sprintf(T("„%s“ aus der Seitenleiste genommen"), p.Title)
+					if next {
+						msg = fmt.Sprintf(T("„%s“ in der Seitenleiste"), p.Title)
+					}
+					a.persistPanelToggle(p, msg)
+				}))
+			})
+			fixedCell(widgetColWidth, func() {
+				compactTogglePill(prefix+"-sw-float-"+p.ID, on(func() bool { return p.PinnedFloating }), "❐", T("Auf dem Desktop anzeigen"), a.do(func() {
+					p.PinnedFloating = !p.PinnedFloating
+					msg := fmt.Sprintf(T("„%s“ vom Desktop genommen"), p.Title)
+					if p.PinnedFloating {
+						msg = fmt.Sprintf(T("„%s“ auf dem Desktop"), p.Title)
+					}
+					a.persistPanelToggle(p, msg)
+				}))
+			})
+			fixedCell(trayColWidth, func() {
+				compactTogglePill(prefix+"-sw-tray-"+p.ID, on(func() bool { return p.Enabled }), "⌃", T("In der Menüleiste anzeigen"), a.do(func() {
+					p.Enabled = !p.Enabled
+					msg := T("„") + p.Title + T("“ aus der Menüleiste genommen")
+					if p.Enabled {
+						msg = T("„") + p.Title + T("“ in der Menüleiste")
+					}
+					a.persistPanelToggle(p, msg)
+				}))
+			})
+		}
 		fixedCell(dashColWidth, func() {
 			compactTogglePill(prefix+"-sw-dash-"+p.ID, on(func() bool { return !p.DashboardOff }), "▦", T("Auf dem Dashboard anzeigen"), a.do(func() {
 				p.DashboardOff = !p.DashboardOff
@@ -356,7 +395,7 @@ type detailKey struct {
 // renderPanelDetail is the right column: the live preview of the chosen panel and what can be done with it.
 // It is made anew when another panel is chosen (or the chosen one changes its kind);
 // its parts follow the panel's state by themselves.
-func (a *App) renderPanelDetail() {
+func (a *App) renderPanelDetail(fullWidth bool) {
 	chosen := func() detailKey {
 		a.rev.Get()
 		p := a.findPanel(a.selectedPanelID.Get())
@@ -365,7 +404,13 @@ func (a *App) renderPanelDetail() {
 		}
 		return detailKey{p, p.Type}
 	}
-	ui.Column().Style(s.Width(420), s.Height(s.Fill), s.Gap(10)).Children(func() {
+	col := ui.Column().Style(s.Height(s.Fill), s.Gap(10))
+	if fullWidth {
+		col.Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+	} else {
+		col.Style(s.Width(420))
+	}
+	col.Children(func() {
 		ui.DynamicOn(chosen, func(k detailKey) {
 			sel := k.p
 			if sel == nil {

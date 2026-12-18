@@ -116,6 +116,7 @@ func (a *App) setTab(tab StudioTab) {
 		return
 	}
 	a.activeTab.Set(tab)
+	a.mobileDetailOpen.Set(false)
 	switch tab {
 	case TabSettings:
 		a.AgyStatus = InspectAntigravityAuth(a.Config)
@@ -140,33 +141,41 @@ func (a *App) renderTabDashboard() {
 	c := ui.Current()
 	a.iconCache.follow()
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Padding(14, 20, 6, 20), style.Align(style.Center), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(14, 16, 6, 16), style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Text("Dashboard").Style(style.FontSize(18), style.FontWeight(style.Bold))
 			ui.Text(func() string {
 				a.rev.Get()
-				return fmt.Sprintf(T("%d Widgets · Kopf ziehen zum Sortieren, Rechtsklick für die Größe"), len(a.dashboardPanels()))
-			}).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-			ui.Button(func() string {
-				a.rev.Get()
-				c.Size().Get() // the window changes its size as it enters or leaves full screen
-				if a.studioWin != nil && !a.studioWin.IsDestroyed() && a.studioWin.IsFullScreen() {
-					return "⛶ " + T("Vollbild beenden")
+				n := len(a.dashboardPanels())
+				if isNarrow(c) {
+					return fmt.Sprintf("%d Widgets", n)
 				}
-				return "⛶ " + T("Vollbild")
-			}).Key("dash-full").Tooltip(T("Das Dashboard als eigener Space – mit drei Fingern hin- und herwischen")).OnClick(a.do(a.toggleFullScreen))
+				return fmt.Sprintf(T("%d Widgets · Kopf ziehen zum Sortieren, Rechtsklick für die Größe"), n)
+			}).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			if !isMobile() {
+				ui.Button(func() string {
+					a.rev.Get()
+					c.Size().Get() // the window changes its size as it enters or leaves full screen
+					if a.studioWin != nil && !a.studioWin.IsDestroyed() && a.studioWin.IsFullScreen() {
+						return "⛶ " + T("Vollbild beenden")
+					}
+					return "⛶ " + T("Vollbild")
+				}).Key("dash-full").Tooltip(T("Das Dashboard als eigener Space – mit drei Fingern hin- und herwischen")).OnClick(a.do(a.toggleFullScreen))
+			}
 		})
 		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Padding(6, 20, 16, 20), style.Gap(14)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(6, 16, 16, 16), style.Gap(12)).Children(func() {
 				// The tiles are laid out anew only as they change; what a tile shows
 				// follows the app's state in it.
 				ui.DynamicOn(func() string {
 					a.rev.Get()
-					return a.dashLayoutKey()
-				}, func(string) { a.renderTiles() })
+					return fmt.Sprintf("%t|%s", isNarrow(c), a.dashLayoutKey())
+				}, func(string) { a.renderTiles(isNarrow(c)) })
 			})
 		})
-		ui.Divider()
-		a.renderDashboardBar()
+		if !isMobile() {
+			ui.Divider()
+			a.renderDashboardBar()
+		}
 	})
 }
 
@@ -184,8 +193,8 @@ func (a *App) dashLayoutKey() string {
 	return b.String()
 }
 
-// renderTiles lays the tiles out in rows.
-func (a *App) renderTiles() {
+// renderTiles lays the tiles out in rows (single column on narrow/mobile screens).
+func (a *App) renderTiles(singleCol bool) {
 	panels := a.dashboardPanels()
 	if len(panels) == 0 {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(40), style.Gap(10), style.Align(style.Center)).Children(func() {
@@ -194,6 +203,15 @@ func (a *App) renderTiles() {
 				a.setTab(TabOverview)
 			})
 		})
+		return
+	}
+	if singleCol {
+		for _, p := range panels {
+			h := tileSize(p).Height
+			ui.Row().Style(style.Width(style.Fill), style.Height(h)).Children(func() {
+				a.renderTile(p)
+			})
+		}
 		return
 	}
 	for _, row := range packTiles(panels) {

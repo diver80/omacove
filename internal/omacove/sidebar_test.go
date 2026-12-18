@@ -1,7 +1,11 @@
 package omacove
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -101,5 +105,48 @@ func TestRefreshDesktopLayerKey(t *testing.T) {
 	want := a.layerKey(ids, pos)
 	if a.layers[0].key != want {
 		t.Errorf("layer key = %q, want %q", a.layers[0].key, want)
+	}
+}
+
+func TestWidgetFetch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"msg":"hello"}`))
+	}))
+	defer srv.Close()
+
+	src := `
+export const command = (dispatch) =>
+  fetch("` + srv.URL + `")
+    .then((r) => r.json())
+    .then((d) => dispatch({ type: "GOT", msg: d.msg }))
+    .catch((e) => dispatch({ type: "ERR", msg: String(e) }))
+export const render = ({ msg }) => msg || ""
+`
+	c := compileWidget(t.TempDir(), "t.jsx", src)
+	if c.Err != nil {
+		t.Fatal(c.Err)
+	}
+	l, err := loadWidgetLogic("t", c.Code, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.close()
+	done := make(chan string, 1)
+	l.onState = func(st []byte) {
+		if strings.Contains(string(st), "hello") {
+			select {
+			case done <- string(st):
+			default:
+			}
+		}
+	}
+	if err := l.runFunctionCommand(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for fetch state; got %s", string(l.stateJSON()))
 	}
 }
