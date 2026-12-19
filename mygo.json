@@ -39,7 +39,7 @@
   },
   "android": {
     "minSdk": 26,
-    "versionCode": 20001,
+    "versionCode": 20002,
     "abis": [
       "arm64"
     ]
