@@ -30,9 +30,15 @@ func gallery() []*PanelSpec {
 }
 
 func (a *App) renderTabStore() {
+	pad := float32(20)
+	sub := T("Fertige Widgets für Desktop, Dashboard und Menüleiste – ein Klick legt sie in deinen Widget-Ordner.")
+	if isMobile() {
+		pad = 14
+		sub = T("Fertige Widgets für dein Dashboard – mit einem Tipp hinzufügen.")
+	}
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(14)).Children(func() {
-			pageHeader(T("Galerie"), T("Fertige Widgets für Desktop, Dashboard und Menüleiste – ein Klick legt sie in deinen Widget-Ordner."), nil)
+		ui.Column().Style(s.Width(s.Fill), s.Padding(pad), s.Gap(14)).Children(func() {
+			pageHeader(T("Galerie"), sub, nil)
 			a.renderStoreCatalogList("tab")
 		})
 	})
@@ -58,11 +64,16 @@ func (a *App) renderStoreCatalogList(keyPrefix string) {
 
 // renderStoreItems makes the rows of the gallery, with what the user has added.
 func (a *App) renderStoreItems(keyPrefix string) {
+	shown := 0
 	for idx, tpl := range gallery() {
 		tpl := tpl
-		if idx > 0 {
+		if !templateWorksOnCurrentPlatform(tpl.ID) {
+			continue
+		}
+		if shown > 0 {
 			ui.Divider()
 		}
+		shown++
 		existing := a.findMatchingPanelForStore(tpl)
 		ui.Row().Key(fmt.Sprintf("%s-store-item-%d", keyPrefix, idx)).
 			Style(s.Width(s.Fill), s.Padding(12, 16), s.Align(s.Center), s.Gap(14)).Children(func() {
@@ -90,7 +101,7 @@ func (a *App) renderStoreItems(keyPrefix string) {
 func (a *App) addTemplate(tpl *PanelSpec) {
 	p := *tpl
 	p.ID = a.uniquePanelID(tpl.ID, tpl.Title)
-	p.PinnedFloating = true
+	p.PinnedFloating = !isMobile()
 	p.Enabled = false
 	a.approved.allow(&p) // OmaCove's own code
 	if err := SavePanel(a.Config.PanelsDir, &p); err != nil {
@@ -99,5 +110,9 @@ func (a *App) addTemplate(tpl *PanelSpec) {
 	}
 	a.panels = append(a.panels, &p)
 	a.syncAllPanelRuntimes()
+	if isMobile() {
+		a.toast(fmt.Sprintf(T("„%s“ liegt jetzt auf dem Dashboard"), T(p.Title)))
+		return
+	}
 	a.toast(fmt.Sprintf(T("„%s“ liegt jetzt auf dem Desktop und dem Dashboard"), T(p.Title)))
 }

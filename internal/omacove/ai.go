@@ -517,6 +517,12 @@ func (e *AIEngine) callAnthropicAPI(ctx context.Context, apiKey, model, prompt s
 // it (compile, one run, one render) and gives the AI one round to fix what failed.
 func (e *AIEngine) GenerateWidget(ctx context.Context, userPrompt string, images ...AIImage) (*PanelSpec, *widgetCheck, string, error) {
 	catalog, env := e.credentials()
+	exampleName := "system"
+	platformNote := "Use only commands that exist on a standard macOS (curl, awk, sed, python3, osascript, …) unless the request names a tool."
+	if isMobile() {
+		exampleName = "weather"
+		platformNote = "This widget runs on a mobile device (Android/iOS) where NO shell commands, CLI tools, curl or run() exist. Always use export const command = (dispatch) => fetch(url)... (or timers in init(dispatch) with no command) and dispatch({ type: \"UB/COMMAND_RAN\", output, error })."
+	}
 	prompt := fmt.Sprintf(`You write ONE OmaCove desktop widget for this request:
 
 REQUEST: %q
@@ -534,8 +540,7 @@ REQUEST: %q
 
 Answer with the complete widget file in ONE `+"```jsx"+` block and nothing else. Start the file
 with a comment line "// Title: what it shows". Export meta with title and icon, a menubar
-text and a status. Use only commands that exist on a standard macOS (curl, awk, sed, python3,
-osascript, …) unless the request names a tool.`, userPrompt, widgetGuide(), TemplateSource("system"), catalog)
+text and a status. %s`, userPrompt, widgetGuide(), TemplateSource(exampleName), catalog, platformNote)
 	prompt += timeZoneNote + languageNote() + imagePromptNote(len(images))
 	src, chk, label, err := e.writeWidget(ctx, prompt, images, env)
 	if err != nil {
@@ -576,6 +581,9 @@ CHANGE: %q
 
 Answer with the complete changed file in ONE `+"```jsx"+` block and nothing else. Keep what the
 change doesn't touch as it is.`, existing.ID, existing.Source, refinePrompt, widgetGuide(), catalog)
+	if isMobile() {
+		prompt += "\n\nThis widget runs on a mobile device (Android/iOS): do NOT use shell commands or run(); use fetch(url) inside command = (dispatch) => ... or timers in init(dispatch)."
+	}
 	prompt += timeZoneNote + languageNote() + imagePromptNote(len(images))
 	src, chk, label, err := e.writeWidget(ctx, prompt, images, env)
 	if err != nil {

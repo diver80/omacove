@@ -409,51 +409,72 @@ func (a *App) renderWeekBoard(p *PanelSpec, st *weekState) {
 			return out
 		}
 
-		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(6)).Children(func() {
-			for col := 0; col < 8; col++ {
-				if col == 0 && !overdueCol {
-					continue
-				}
-				ci := col
-				title, accent, border := T("Überfällig"), s.Palette.Danger, s.Palette.Danger.Alpha(0.6)
-				if ci > 0 {
-					day := start.AddDate(0, 0, ci-1)
-					title = T(weekdayShort[ci-1]) + " " + day.Format(T("02.01."))
-					accent, border = s.Palette.TextMuted, s.Palette.Border
-					if sameDay(day, now) {
-						accent, border = s.Palette.Accent, s.Palette.Accent.Alpha(0.6)
+		renderCols := func(scrollable bool) {
+			row := ui.Row().Style(s.Height(s.Fill), s.Gap(6))
+			if scrollable {
+				row.Style(s.MinWidth(s.Fill))
+			} else {
+				row.Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+			}
+			row.Children(func() {
+				for col := 0; col < 8; col++ {
+					if col == 0 && !overdueCol {
+						continue
 					}
-				}
-				grow := func() float32 {
-					a.rev.Get()
-					if ci >= 6 && len(colCards(ci)) == 0 {
-						return 0.6 // an empty weekend
+					ci := col
+					title, accent, border := T("Überfällig"), s.Palette.Danger, s.Palette.Danger.Alpha(0.6)
+					if ci > 0 {
+						day := start.AddDate(0, 0, ci-1)
+						title = T(weekdayShort[ci-1]) + " " + day.Format(T("02.01."))
+						accent, border = s.Palette.TextMuted, s.Palette.Border
+						if sameDay(day, now) {
+							accent, border = s.Palette.Accent, s.Palette.Accent.Alpha(0.6)
+						}
 					}
-					return 1
-				}
-				ui.Column().Key(fmt.Sprintf("wk-col-%d", ci)).
-					Style(s.Grow(grow), s.MinWidth(0), s.Height(s.Fill), s.Padding(6), s.Radius(8), s.BorderWidth(1), s.BorderColor(border), s.Background(s.Palette.Surface), s.Gap(5)).Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
-						ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(accent), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-						a.live(func() {
-							if n := len(colCards(ci)); n > 0 {
-								pillBadge(fmt.Sprint(n), accent.Alpha(0.18), accent)
+					colEl := ui.Column().Key(fmt.Sprintf("wk-col-%d", ci)).
+						Style(s.Height(s.Fill), s.Padding(6), s.Radius(8), s.BorderWidth(1), s.BorderColor(border), s.Background(s.Palette.Surface), s.Gap(5))
+					if scrollable {
+						colEl.Style(s.Width(170), s.NoShrink(true))
+					} else {
+						grow := func() float32 {
+							a.rev.Get()
+							if ci >= 6 && len(colCards(ci)) == 0 {
+								return 0.6 // an empty weekend
 							}
-						})
-					})
-					ui.Divider()
-					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+							return 1
+						}
+						colEl.Style(s.Grow(grow), s.MinWidth(0))
+					}
+					colEl.Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+							ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(accent), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 							a.live(func() {
-								for _, cd := range colCards(ci) {
-									a.renderWeekCard(cd, k.field)
+								if n := len(colCards(ci)); n > 0 {
+									pillBadge(fmt.Sprint(n), accent.Alpha(0.18), accent)
 								}
 							})
 						})
+						ui.Divider()
+						ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+								a.live(func() {
+									for _, cd := range colCards(ci) {
+										a.renderWeekCard(cd, k.field)
+									}
+								})
+							})
+						})
 					})
-				})
-			}
-		})
+				}
+			})
+		}
+		if isNarrow(ui.Current()) {
+			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.ScrollX)).Children(func() {
+				renderCols(true)
+			})
+		} else {
+			renderCols(false)
+		}
 	})
 }
 

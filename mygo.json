@@ -39,7 +39,9 @@
   },
   "android": {
     "minSdk": 26,
-    "versionCode": 20002,
+    "versionCode": 20003,
+    "splash": "#f6f7f9",
+    "splashDark": "#111318",
     "abis": [
       "arm64"
     ]

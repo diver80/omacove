@@ -53,7 +53,9 @@ Exports (all optional except render):
 - `+"`command`"+`: a shell string, run every `+"`refreshFrequency`"+` ms (default 1000). Its stdout becomes
   `+"`state.output`"+`, stderr of a failed run `+"`state.error`"+`. It is stopped after %d seconds.
   Or `+"`command = async (dispatch) => { … }`"+`: call `+"`run(\"cmd\")`"+` (a promise of stdout) as
-  often as you like and `+"`dispatch({ type: \"DATA\", … })`"+` the result.
+  often as you like and `+"`dispatch({ type: \"DATA\", … })`"+` the result. For HTTP/HTTPS APIs you can
+  also call `+"`fetch(url, init)`"+` (returns a promise with `+"`ok`, `status`, `text()`, `json()`"+`),
+  which works on mobile (Android/iOS) too, where shell commands are not available.
 - `+"`refreshFrequency`"+`: ms between runs, `+"`false`"+` for once. Keep it as slow as the data allows
   (system values 2000–5000, web APIs 60000 or more).
 - `+"`render(state, dispatch)`"+`: JSX (React/Preact; hooks work). `+"`dispatch(event)`"+` from buttons.

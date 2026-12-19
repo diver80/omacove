@@ -43,6 +43,25 @@ var templateNames = []string{"system", "clock", "weather", "battery", "focus"}
 // starterWidgets are put on a new installation: the desktop shows them at once.
 var starterWidgets = []string{"system", "clock", "weather"}
 
+// mobileUnsupportedTemplates need shell commands (sysctl, pmset, /sys/class/power_supply)
+// that do not exist on Android/iOS.
+func templateWorksOnCurrentPlatform(id string) bool {
+	if isMobile() {
+		return id != "system" && id != "battery"
+	}
+	return true
+}
+
+func activeStarterWidgets() []string {
+	var out []string
+	for _, name := range starterWidgets {
+		if templateWorksOnCurrentPlatform(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // templateSpec is the widget of a template, as the gallery adds it.
 func templateSpec(name string) *PanelSpec {
 	src := TemplateSource(name)
@@ -175,9 +194,11 @@ func LoadPanels(dir string) ([]*PanelSpec, error) {
 		}
 	}
 	if fresh && len(sources) == 0 {
-		for _, name := range starterWidgets {
+		for _, name := range activeStarterWidgets() {
 			if p := templateSpec(name); p != nil {
-				p.PinnedFloating = true // on the desktop
+				if !isMobile() {
+					p.PinnedFloating = true // on the desktop
+				}
 				_ = SavePanel(dir, p)
 				panels = append(panels, p)
 			}

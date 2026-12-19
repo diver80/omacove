@@ -68,6 +68,15 @@ type checkHost struct {
 }
 
 func (h *checkHost) runWidgetCommand(id, cmd string) (string, error) {
+	if isMobile() {
+		err := errors.New("shell commands and run() are not available on mobile; use fetch(url) with command = (dispatch) => ... instead")
+		h.mu.Lock()
+		if h.failed == "" {
+			h.failed = err.Error()
+		}
+		h.mu.Unlock()
+		return "", err
+	}
 	h.mu.Lock()
 	h.pending++
 	h.mu.Unlock()
@@ -125,6 +134,10 @@ func checkWidget(ctx context.Context, dir, id, source string, env []string) *wid
 		}
 	case shell != "":
 		res.Command = shell
+		if isMobile() {
+			res.CommandErr = "shell commands are not available on mobile; use fetch(url) inside export const command = (dispatch) => ... instead"
+			break
+		}
 		out, errText, exit := runWidgetShell(dir, env, shell)
 		l.commandRan(out, errText)
 		if exit != 0 && strings.TrimSpace(out) == "" {

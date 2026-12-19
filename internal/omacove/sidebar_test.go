@@ -150,3 +150,44 @@ export const render = ({ msg }) => msg || ""
 		t.Fatalf("timed out waiting for fetch state; got %s", string(l.stateJSON()))
 	}
 }
+
+func TestWidgetDocumentUsesRelativeScripts(t *testing.T) {
+	a := &App{
+		Config: DefaultConfig(),
+		panels: []*PanelSpec{{ID: "clock", Type: PanelTypeJSX, Source: "export const render = () => null"}},
+	}
+	doc := a.widgetDocument("tile", []string{"clock"}, nil)
+	if strings.Contains(doc, `<script src="`+widgetScheme+`://`) {
+		t.Fatalf("widgetDocument must not use absolute custom-scheme script URLs:\n%s", doc)
+	}
+	if !strings.Contains(doc, `<script src="/rt/runtime.js"></script>`) {
+		t.Fatalf("missing relative runtime script URL:\n%s", doc)
+	}
+	if !strings.Contains(doc, `<script src="/bundle/clock.js?v=`) {
+		t.Fatalf("missing relative bundle script URL:\n%s", doc)
+	}
+}
+
+func TestMobileStarterWidgetsAndCheck(t *testing.T) {
+	old := goos
+	goos = "android"
+	t.Cleanup(func() { goos = old })
+
+	for _, id := range activeStarterWidgets() {
+		if id == "system" || id == "battery" {
+			t.Fatalf("mobile starter widgets must not include shell widget %q", id)
+		}
+	}
+	if templateWorksOnCurrentPlatform("system") || templateWorksOnCurrentPlatform("battery") {
+		t.Fatal("system and battery should be excluded on mobile")
+	}
+	if !templateWorksOnCurrentPlatform("clock") || !templateWorksOnCurrentPlatform("weather") || !templateWorksOnCurrentPlatform("focus") {
+		t.Fatal("clock, weather and focus should be allowed on mobile")
+	}
+	// checkWidget must refuse shell commands on mobile instead of trying /bin/sh.
+	src := `export const command = "echo hi"; export const render = ({ output }) => output`
+	chk := checkWidget(t.Context(), t.TempDir(), "sh", src, nil)
+	if chk.CommandErr == "" {
+		t.Fatal("expected checkWidget to reject shell command on mobile")
+	}
+}
