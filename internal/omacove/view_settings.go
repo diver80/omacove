@@ -94,12 +94,15 @@ func (a *App) renderAISettings() {
 
 			ui.Form(func() {
 				ui.Show(func() bool { return a.providerIdx.Get() == 0 }, func() {
-					ui.Field(T("Anmeldung"), func() {
-						ui.Row().Children(func() {
-							ui.Segmented(a.geminiAuthIdx, T("Antigravity-Login"), T("API-Key")).Key("cfg-gem-auth").OnChange(save)
+					// On a phone the sign-ins through agy or claude do not exist: the API key is the only way.
+					if !isMobile() {
+						ui.Field(T("Anmeldung"), func() {
+							ui.Row().Children(func() {
+								ui.Segmented(a.geminiAuthIdx, T("Antigravity-Login"), T("API-Key")).Key("cfg-gem-auth").OnChange(save)
+							})
 						})
-					})
-					ui.Show(func() bool { return a.geminiAuthIdx.Get() == 0 }, a.renderAntigravityStatusField)
+						ui.Show(func() bool { return a.geminiAuthIdx.Get() == 0 }, a.renderAntigravityStatusField)
+					}
 					ui.Field(T("Modell"), func() {
 						ui.Select(a.geminiModel, geminiModelList).Key("cfg-gem-model").Style(s.Width(s.Fill), s.MaxWidth(320)).OnChange(save)
 					})
@@ -109,19 +112,26 @@ func (a *App) renderAISettings() {
 								Placeholder("AIzaSy…").Key("cfg-gem-key").
 								Style(s.Width(s.Fill)).OnChange(save)
 						})
+						if isMobile() {
+							ui.Field("", func() {
+								ui.Text(T("Auf dem Handy gibt es keine Antigravity-Anmeldung. Einen kostenlosen Key gibt es unter aistudio.google.com/apikey.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+							})
+						}
 					})
 				}, func() {
-					ui.Field(T("Anmeldung"), func() {
-						ui.Row().Children(func() {
-							ui.Segmented(a.claudeAuthIdx, T("API-Key"), T("Antigravity-Login"), "Claude CLI").Key("cfg-cl-auth").OnChange(save)
+					if !isMobile() {
+						ui.Field(T("Anmeldung"), func() {
+							ui.Row().Children(func() {
+								ui.Segmented(a.claudeAuthIdx, T("API-Key"), T("Antigravity-Login"), "Claude CLI").Key("cfg-cl-auth").OnChange(save)
+							})
 						})
-					})
-					ui.Show(func() bool { return a.claudeAuthIdx.Get() == 1 }, a.renderAntigravityStatusField)
-					ui.Show(func() bool { return a.claudeAuthIdx.Get() == 2 }, func() {
-						ui.Field(T("Programm"), func() {
-							ui.Text(T("Nutzt das lokal angemeldete „claude -p“.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+						ui.Show(func() bool { return a.claudeAuthIdx.Get() == 1 }, a.renderAntigravityStatusField)
+						ui.Show(func() bool { return a.claudeAuthIdx.Get() == 2 }, func() {
+							ui.Field(T("Programm"), func() {
+								ui.Text(T("Nutzt das lokal angemeldete „claude -p“.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+							})
 						})
-					})
+					}
 					ui.Field(T("Modell"), func() {
 						ui.Select(a.claudeModel, claudeModelList).Key("cfg-cl-model").Style(s.Width(s.Fill), s.MaxWidth(320)).OnChange(save)
 					})
@@ -130,6 +140,9 @@ func (a *App) renderAISettings() {
 							return
 						}
 						label, placeholder := T("API-Key"), T("sk-ant-api… oder Token aus „claude setup-token“")
+						if isMobile() {
+							placeholder = "sk-ant-api…"
+						}
 						if auth == 2 {
 							label, placeholder = "Token", T("optional: sk-ant-oat… aus „claude setup-token“")
 						}
@@ -140,9 +153,20 @@ func (a *App) renderAISettings() {
 						})
 						ui.Show(func() bool { return isClaudeOAuthToken(a.claudeKey.Get()) }, func() {
 							ui.Field("", func() {
-								ui.Text(T("Token aus „claude setup-token“ – wird über die claude CLI genutzt (kein API-Key).")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+								msg := T("Token aus „claude setup-token“ – wird über die claude CLI genutzt (kein API-Key).")
+								if isMobile() {
+									msg = T("Ein Token aus „claude setup-token“ braucht die claude CLI, die es auf dem Handy nicht gibt. Bitte einen API-Key von console.anthropic.com eintragen.")
+								}
+								ui.Text(msg).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 							})
 						})
+						if isMobile() {
+							ui.Show(func() bool { return !isClaudeOAuthToken(a.claudeKey.Get()) }, func() {
+								ui.Field("", func() {
+									ui.Text(T("Auf dem Handy geht Claude nur mit einem API-Key von console.anthropic.com.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+								})
+							})
+						}
 					})
 				})
 			})

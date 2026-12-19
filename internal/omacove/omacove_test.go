@@ -893,3 +893,25 @@ func TestImportPanelsGetFreeIDs(t *testing.T) {
 		t.Fatalf("imported = %+v", imp)
 	}
 }
+
+// A phone has no agy or claude CLI: the config falls back to API keys, and a
+// missing key says where to get one instead of pointing to a terminal sign-in.
+func TestMobileUsesAPIKeys(t *testing.T) {
+	old := goos
+	goos = "android"
+	t.Cleanup(func() { goos = old })
+	c := &Config{GeminiAuthMode: GeminiAuthAntigravity, ClaudeAuthMode: ClaudeAuthCLI}
+	c.Normalize()
+	if c.GeminiAuthMode != GeminiAuthAPIKey || c.ClaudeAuthMode != ClaudeAuthAPIKey {
+		t.Fatalf("auth modes on Android: %q, %q", c.GeminiAuthMode, c.ClaudeAuthMode)
+	}
+	e := &AIEngine{Config: c}
+	if _, _, err := e.complete(context.Background(), "hi", nil); err == nil || !strings.Contains(err.Error(), "aistudio.google.com/apikey") {
+		t.Fatalf("Gemini without key: %v", err)
+	}
+	c.ActiveProvider = ProviderClaude
+	c.ClaudeAPIKey = "sk-ant-oat01-x"
+	if _, _, err := e.complete(context.Background(), "hi", nil); err == nil || !strings.Contains(err.Error(), "console.anthropic.com") {
+		t.Fatalf("Claude with setup-token: %v", err)
+	}
+}

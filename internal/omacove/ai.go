@@ -120,7 +120,13 @@ func (e *AIEngine) complete(ctx context.Context, prompt string, images []AIImage
 					out, err := e.runAntigravityCLI(ctx, model, prompt, images)
 					return out, "Claude/Antigravity Fallback (" + model + ")", err
 				}
+				if isMobile() {
+					return "", "", errors.New(T("Kein Anthropic-API-Key eingetragen. Auf dem Handy geht Claude nur mit einem API-Key von console.anthropic.com."))
+				}
 				return "", "", errors.New("Anthropic API Key is empty (configure in Settings or switch Claude Auth Mode to Antigravity)")
+			}
+			if isClaudeOAuthToken(cfg.ClaudeAPIKey) && isMobile() {
+				return "", "", errors.New(T("Ein Token aus „claude setup-token“ braucht die claude CLI, die es auf dem Handy nicht gibt. Bitte einen API-Key von console.anthropic.com eintragen."))
 			}
 			if isClaudeOAuthToken(cfg.ClaudeAPIKey) {
 				// A "claude setup-token" token is not an API key: the API rejects it
@@ -158,6 +164,9 @@ func (e *AIEngine) complete(ctx context.Context, prompt string, images []AIImage
 	}
 
 	if strings.TrimSpace(cfg.GeminiAPIKey) == "" {
+		if isMobile() {
+			return "", "", errors.New(T("Kein Gemini-API-Key eingetragen. Auf dem Handy geht Gemini nur mit API-Key: in den Einstellungen eintragen, kostenlos unter aistudio.google.com/apikey."))
+		}
 		if st := InspectAntigravityAuth(cfg); st.Available {
 			out, err := e.runAntigravityCLI(ctx, cfg.GeminiModel, prompt, images)
 			return out, "Gemini/Antigravity (" + cfg.GeminiModel + ")", err

@@ -247,6 +247,11 @@ func (c *Config) Normalize() {
 	if c.ClaudeAuthMode == "" {
 		c.ClaudeAuthMode = def.ClaudeAuthMode
 	}
+	// A phone has neither agy nor the claude CLI: only an API key reaches the models.
+	if isMobile() {
+		c.GeminiAuthMode = GeminiAuthAPIKey
+		c.ClaudeAuthMode = ClaudeAuthAPIKey
+	}
 	if c.AIRunView != AIRunViewProgress {
 		c.AIRunView = AIRunViewLog
 	}
