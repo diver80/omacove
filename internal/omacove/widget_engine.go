@@ -683,7 +683,8 @@ func (a *App) widgetDocument(mode string, ids []string, positions map[string]wid
 	b.WriteString("</style><script>window.__omamacConfig = " + string(cfgJSON) + ";</script>")
 	b.WriteString(`</head><body class="mode-` + html.EscapeString(mode) + `"><div id="root"></div>`)
 	for _, f := range []string{"preact.js", "hooks.js", "compat.js", "ub.js", "runtime.js"} {
-		b.WriteString(`<script src="` + widgetScheme + `://w/rt/` + f + `"></script>`)
+		// Relative paths resolve against omacove://w/ on desktop and https://w.omacove.localhost/ on Android/Windows.
+		b.WriteString(`<script src="/rt/` + f + `"></script>`)
 	}
 	for _, id := range ids {
 		v := ""
@@ -693,7 +694,7 @@ func (a *App) widgetDocument(mode string, ids []string, positions map[string]wid
 				v = v[len(v)-12:]
 			}
 		}
-		b.WriteString(`<script src="` + widgetScheme + `://w/bundle/` + html.EscapeString(url.PathEscape(id)) + `.js?v=` + v + `"></script>`)
+		b.WriteString(`<script src="/bundle/` + html.EscapeString(url.PathEscape(id)) + `.js?v=` + v + `"></script>`)
 	}
 	b.WriteString("</body></html>")
 	return b.String()

@@ -23,7 +23,7 @@ const (
 // secretBackend is the system credential store; tests swap in a map.
 type secretBackend interface {
 	Get(key string) ([]byte, error)
-	Set(key string, value []byte) error
+	Set(key string, value []byte, opts ...mygo.SecretOptions) error
 }
 
 var secretStore = &secretBlob{backend: systemSecrets()}
@@ -55,7 +55,7 @@ func (m *memSecrets) Get(key string) ([]byte, error) {
 	return v, nil
 }
 
-func (m *memSecrets) Set(key string, value []byte) error {
+func (m *memSecrets) Set(key string, value []byte, _ ...mygo.SecretOptions) error {
 	if m.fail != nil {
 		return m.fail
 	}

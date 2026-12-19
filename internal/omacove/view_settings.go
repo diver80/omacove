@@ -28,8 +28,12 @@ func (a *App) renderTabSettings() {
 		return c.Size().Get().Width-sidebarW >= 1320
 	}
 
+	pad := float32(20)
+	if isMobile() {
+		pad = 14
+	}
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(pad), s.Gap(16)).Children(func() {
 			pageHeader(T("Einstellungen"), "", nil)
 			// Made anew only when the layout switches between one and two columns.
 			ui.DynamicOn(twoCols, func(two bool) {
@@ -404,7 +408,7 @@ func (a *App) renderWidgetSettings() {
 						}
 						return name
 					})
-					ui.Select(cur, names).Key("cfg-theme").Style(s.Width(240)).OnChange(a.do(func() {
+					ui.Select(cur, names).Key("cfg-theme").Style(s.Width(s.Fill), s.MaxWidth(240)).OnChange(a.do(func() {
 						for i, n := range names {
 							if n == cur.Peek() {
 								a.Config.Theme = ids[i]
@@ -505,28 +509,30 @@ func (a *App) renderWidgetSettings() {
 					})
 				})
 			}
-			ui.Field(T("Widget-Ordner"), func() {
-				ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
-					ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-						ui.Text(func() string { a.rev.Get(); return a.Config.PanelsDir }).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-						ui.Button(T("Im Finder zeigen")).Key("cfg-panels-dir").OnClick(func() {
-							mygo.Shell.ShowItemInFolder(filepath.Join(a.Config.PanelsDir, "AGENTS.md"))
+			if !isMobile() {
+				ui.Field(T("Widget-Ordner"), func() {
+					ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
+						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+							ui.Text(func() string { a.rev.Get(); return a.Config.PanelsDir }).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+							ui.Button(T("Im Finder zeigen")).Key("cfg-panels-dir").OnClick(func() {
+								mygo.Shell.ShowItemInFolder(filepath.Join(a.Config.PanelsDir, "AGENTS.md"))
+							})
 						})
+						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+							trust := ui.NewSignal(false)
+							followState(a, trust, func() bool { return a.Config.TrustWidgetFolder })
+							ui.Switch(trust, "").Key("cfg-trust-folder").OnChange(a.do(func() {
+								a.Config.TrustWidgetFolder = trust.Peek()
+								_ = SaveConfig(a.ConfigPath, a.Config)
+								a.syncAllPanelRuntimes()
+							}))
+							ui.Text(T("Geänderte Widgets ohne Rückfrage ausführen")).Style(s.FontSize(12.5))
+						})
+						ui.Text(T("Aus: Code, den ein Agent oder Editor außerhalb von OmaCove schreibt, läuft erst nach deiner Freigabe. An: wie bei Übersicht läuft jede gespeicherte Datei sofort.")).
+							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 					})
-					ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-						trust := ui.NewSignal(false)
-						followState(a, trust, func() bool { return a.Config.TrustWidgetFolder })
-						ui.Switch(trust, "").Key("cfg-trust-folder").OnChange(a.do(func() {
-							a.Config.TrustWidgetFolder = trust.Peek()
-							_ = SaveConfig(a.ConfigPath, a.Config)
-							a.syncAllPanelRuntimes()
-						}))
-						ui.Text(T("Geänderte Widgets ohne Rückfrage ausführen")).Style(s.FontSize(12.5))
-					})
-					ui.Text(T("Aus: Code, den ein Agent oder Editor außerhalb von OmaCove schreibt, läuft erst nach deiner Freigabe. An: wie bei Übersicht läuft jede gespeicherte Datei sofort.")).
-						Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				})
-			})
+			}
 		})
 	})
 }
@@ -575,16 +581,22 @@ func (a *App) renderGeneralSettings() {
 							a.applyLanguage()
 						}))
 					})
-					ui.Text(T("Folgt der Sprache von macOS, wenn „System“ gewählt ist.")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+					langHint := T("Folgt der Sprache von macOS, wenn „System“ gewählt ist.")
+					if isMobile() {
+						langHint = T("Folgt der Systemsprache, wenn „System“ gewählt ist.")
+					}
+					ui.Text(langHint).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				})
 			})
 			ui.Field(T("Protokoll"), func() {
 				ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
 					ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 						ui.Text(LogPath()).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-						ui.Button(T("Öffnen")).Key("cfg-log-open").OnClick(func() {
-							a.openLogFile()
-						})
+						if !isMobile() {
+							ui.Button(T("Öffnen")).Key("cfg-log-open").OnClick(func() {
+								a.openLogFile()
+							})
+						}
 					})
 					ui.Text(T("Läufe der Panel-Skripte, KI-Aufrufe, Jira-Fehler und gestartete Agenten. Werte aus dem Tresor und Jira-Tokens stehen dort nur als $NAME.")).
 						Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
@@ -593,9 +605,11 @@ func (a *App) renderGeneralSettings() {
 			ui.Field("Version", func() {
 				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 					ui.Text(appVersion()).Style(s.FontSize(12))
-					ui.Button(T("Nach Updates suchen")).Key("cfg-check-update").OnClick(func() {
-						updater.CheckForUpdates()
-					})
+					if !isMobile() {
+						ui.Button(T("Nach Updates suchen")).Key("cfg-check-update").OnClick(func() {
+							updater.CheckForUpdates()
+						})
+					}
 				})
 			})
 		})

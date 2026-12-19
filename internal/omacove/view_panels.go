@@ -485,9 +485,13 @@ func (a *App) renderPanelDetailOf(sel *PanelSpec) {
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
 			ui.Spacer()
 			hovered := ui.NewSignal(false)
+			delTip := T("Löscht es nach einer Rückfrage (⌘⌫)")
+			if isMobile() {
+				delTip = T("Löscht es nach einer Rückfrage")
+			}
 			ui.ButtonBase().Key("detail-delete-"+sel.ID).Style(s.Cursor(s.CursorPointer), s.Padding(2, 4)).
 				OnHover(func(in bool) { hovered.Set(in) }).
-				Tooltip(T("Löscht es nach einer Rückfrage (⌘⌫)")).
+				Tooltip(delTip).
 				OnClick(func() { a.askDeletePanel(sel) }).
 				Children(func() {
 					ui.Text(T("Löschen …")).Style(s.FontSize(11.5), s.TextColor(func() s.Color {
@@ -641,14 +645,14 @@ func (a *App) panelMenuItems(m *ui.Menu, p *PanelSpec) {
 	m.Item(T("Umbenennen …")).OnClick(func() {
 		a.openRename(p)
 	})
-	if p.Type == PanelTypeJSX {
+	if p.Type == PanelTypeJSX && !isMobile() {
 		m.Item(T("Code öffnen")).OnClick(func() {
 			a.openWidgetCode(p)
 		})
 		m.Item(T("Im Finder zeigen")).OnClick(func() {
 			openPath(filepath.Join(a.Config.PanelsDir, p.ID+WidgetExt), true)
 		})
-	} else if !p.IsBuiltin {
+	} else if p.Type != PanelTypeJSX && !p.IsBuiltin && !isMobile() {
 		m.Item(T("Befehl & Intervall …")).OnClick(func() {
 			a.openEditCommand(p)
 		})
