@@ -1,0 +1,64 @@
+name: Check
+on:
+  push:
+    branches: [main, android]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+# The job names `linux` and `macos` are the required checks: rename them only together with
+# the branch protection. Each runs what AGENTS.md calls the check, builds the app and uses it
+# (scripts/smoke.sh: `omacove check` on JSX widgets, throwaway HOME, OMACOVE_NO_KEYCHAIN=1).
+# mygo needs no cgo and loads GTK/AppIndicator/WebKit only at runtime, so the tests need no
+# GUI libraries; zsh is there because TestAgentScriptQuotesThePrompt runs /bin/zsh.
+# Android is not vetted here: GOOS=android needs cgo and the NDK (purego, mygo's mobile host).
+jobs:
+  linux:
+    name: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CGO_ENABLED: "1" # -race needs cgo; the app itself builds with CGO_ENABLED=0 too
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install zsh
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends zsh
+      - name: go vet
+        run: go vet ./...
+      - name: go test -race
+        # TestTerminalCommand is macOS-only: it calls terminalCommand without setting goos, so on
+        # Linux it gets the Linux terminal. It runs in the macos job. Drop this -skip once the
+        # test sets goos itself (issue #10).
+        run: go test -race -count=1 -skip '^TestTerminalCommand$' ./...
+      - name: Build (CGO_ENABLED=0)
+        run: CGO_ENABLED=0 go build -o /dev/null ./cmd/omacove
+      - name: Smoke test with the real program
+        run: ./scripts/smoke.sh
+
+  macos:
+    name: macos
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: go vet
+        run: go vet ./...
+      - name: go vet (GOOS=linux)
+        run: GOOS=linux CGO_ENABLED=0 go vet ./...
+      - name: go test -race
+        run: go test -race -count=1 ./...
+      - name: Build (CGO_ENABLED=0)
+        run: CGO_ENABLED=0 go build -o /dev/null ./cmd/omacove
+      - name: Smoke test with the real program
+        run: ./scripts/smoke.sh
