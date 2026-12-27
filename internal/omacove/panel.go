@@ -204,6 +204,18 @@ func (p *PanelSpec) Normalize() {
 			p.ID = fmt.Sprintf("panel-%d", time.Now().Unix())
 		}
 	}
+	// Only OmaCove's own modules are built in, and they run Go code, no script: a widget
+	// file, a made-up kind (from the AI, a file in the folder or an import) or a script on a
+	// module would otherwise pass as built in and skip the approval.
+	if p.Type == PanelTypeJSX || !isKnownBuiltinKind(p.BuiltinKind) {
+		p.BuiltinKind, p.IsBuiltin = "", false
+	}
+	if p.BuiltinKind != "" {
+		p.Command = ""
+		for i := range p.Actions {
+			p.Actions[i].Command = ""
+		}
+	}
 	if p.BuiltinKind == BuiltinAgentUsage && p.Height < agentUsageHeight() {
 		p.Height = agentUsageHeight() // Antigravity installed since: room for its section
 	}
@@ -447,6 +459,15 @@ func Slugify(s string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
+}
+
+// isKnownBuiltinKind reports whether kind is one of OmaCove's own modules.
+func isKnownBuiltinKind(kind string) bool {
+	switch kind {
+	case BuiltinJiraQuickAccess, BuiltinAtlassianStatus, BuiltinJiraActivity, BuiltinJiraWeek, BuiltinAgentUsage:
+		return true
+	}
+	return false
 }
 
 // BuiltinSystemPanels returns the pre-delivered, full-featured system modules

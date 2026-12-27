@@ -64,7 +64,13 @@ Exports (all optional except render):
 - `+"`init(dispatch)`"+`: runs once at start (timers: `+"`setInterval(() => dispatch({type: \"TICK\"}), 1000)`"+`).
 - `+"`className`"+`: a string or `+"`css`…``"+` for the widget's box. Position it with top/left/right/bottom
   on the desktop; without a position OmaCove stacks it on the right. The user moves it with ⌥-drag.
-- `+"`meta`"+`: `+"`title`, `icon`, `subtitle`, `size`"+` (dashboard tile: small, medium, tall or wide).
+- `+"`meta`"+`: `+"`title`, `icon`, `subtitle`, `size`"+` (dashboard tile: small, medium, tall or wide) and
+  `+"`vault`"+`: the vault variables the command and run() calls use, e.g. `+"`vault: [\"JIRA_X_API_TOKEN\"]`"+`.
+  A widget gets only these, and only after the user allowed its code in OmaCove.
+
+Approval: a new or changed widget file – also one OmaCove's AI wrote – runs nothing (no
+command, no run(), no JavaScript, no fetch) until the user allows exactly that code in OmaCove.
+`+"`omacove check`"+` runs a file that is not allowed with placeholders () instead of the values.
 - `+"`menubar`"+`: the menu bar text, short ("🐳 3", "⚡ 12%%"). `+"`status`"+`: ok, warn, crit or info.
 
 Modules:
@@ -73,7 +79,8 @@ Modules:
 - `+"`omacove`"+`: `+"`open(url)`"+` (opens a link or app URL), `+"`refresh()`"+` (runs the command now),
   `+"`<Panel subtitle metrics rows actions />`"+` (metrics: label, value, unit, status, progress 0–100; rows: left, right, badge, status, url; actions: label + command or url) and
   `+"`panelState(base, output)`"+` (merges JSON or KEY=VALUE output into such a panel).
-- `+"`react`"+` / `+"`preact`"+` (hooks), and files next to the widget: `+"`import data from \"./data.json\"`"+`.
+- `+"`react`"+` / `+"`preact`"+` (hooks), and data files next to the widget (.json, .css, .txt, .svg):
+  `+"`import data from \"./data.json\"`"+`. No other scripts: all code stays in the widget file.
 
 Look:
 

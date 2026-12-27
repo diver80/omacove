@@ -1031,7 +1031,7 @@ func (a *App) refreshPanelData(ctx context.Context, p *PanelSpec) {
 		if p.Type == PanelTypeJSX || a.isHeld(p) {
 			return // widgets run in the engine; held commands wait for the user's OK (panel_watch.go)
 		}
-		_ = p.RunDataRefresh(ctx, panelEnv(a.Vault, a.Jira)...)
+		_ = p.RunDataRefresh(ctx, a.widgetVaultEnv(p.ID, commandFingerprint(p))...)
 	}
 }
 
@@ -1180,17 +1180,9 @@ func (a *App) triggerPrompt1Create() {
 				a.toast("⚠️ " + a.statusMsg)
 				return
 			}
-			created.ID = a.uniquePanelID(created.ID, created.Title)
-			created.Enabled = false // the menu bar is the user's choice
-			created.PinnedFloating = true
-			created.LastCommandOut = chk.State
+			a.addCreatedWidget(created, chk)
 			run.setResult(T("erstellt"), []*PanelSpec{created}, []error{checkProblem(chk)})
 			a.createImages = nil
-			a.approved.allow(created) // made in OmaCove, its code shown in the result
-			_ = SavePanel(a.Config.PanelsDir, created)
-			a.panels = append(a.panels, created)
-			a.selectPanel(created.ID)
-			a.syncAllPanelRuntimes()
 			a.clearStatus()
 			if !a.showAIRun.Peek() {
 				a.toast(fmt.Sprintf(T("„%s“ erstellt (%s)"), created.Title, providerUsed))
@@ -1244,23 +1236,10 @@ func (a *App) triggerPrompt2Refine(panelID, refinePrompt string) {
 				a.toast("⚠️ " + a.statusMsg)
 				return
 			}
-			updated.LastCommandOut = chk.State
 			run.setResult(T("angepasst"), []*PanelSpec{updated}, []error{checkProblem(chk)})
-			replaced := false
-			for i, p := range a.panels {
-				if p.ID == panelID {
-					a.panels[i] = updated
-					replaced = true
-					break
-				}
-			}
-			if !replaced {
+			if !a.applyRefinedWidget(panelID, updated, chk) {
 				return // the widget was deleted while the AI was working: don't bring it back
 			}
-			a.approved.allow(updated)
-			_ = SavePanel(a.Config.PanelsDir, updated)
-			a.selectPanel(updated.ID)
-			a.syncAllPanelRuntimes()
 			a.prompt2Text.Set("")
 			a.refineImages = nil
 			a.clearStatus()
@@ -1294,4 +1273,43 @@ func (a *App) switchToClaudeCLIAndRetry() {
 	if retry != nil && !a.busy {
 		retry()
 	}
+}
+
+// addCreatedWidget takes a widget the AI wrote into the app. It is not allowed: the AI's
+// code (a prompt injection, say) waits until the user saw it in the review box and allowed
+// exactly that code.
+func (a *App) addCreatedWidget(created *PanelSpec, chk *widgetCheck) {
+	created.ID = a.uniquePanelID(created.ID, created.Title)
+	created.Enabled = false // the menu bar is the user's choice
+	created.PinnedFloating = true
+	if chk != nil {
+		created.LastCommandOut = chk.State
+	}
+	_ = SavePanel(a.Config.PanelsDir, created)
+	a.panels = append(a.panels, created)
+	a.selectPanel(created.ID)
+	a.syncAllPanelRuntimes()
+}
+
+// applyRefinedWidget replaces widget panelID with the AI's change; false when it was deleted
+// meanwhile. The changed code waits for the user's OK, as any change does.
+func (a *App) applyRefinedWidget(panelID string, updated *PanelSpec, chk *widgetCheck) bool {
+	if chk != nil {
+		updated.LastCommandOut = chk.State
+	}
+	replaced := false
+	for i, p := range a.panels {
+		if p.ID == panelID {
+			a.panels[i] = updated
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		return false
+	}
+	_ = SavePanel(a.Config.PanelsDir, updated)
+	a.selectPanel(updated.ID)
+	a.syncAllPanelRuntimes()
+	return true
 }

@@ -112,9 +112,24 @@ func cliCheck(configPath, file string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	spec := &PanelSpec{ID: id, Type: PanelTypeJSX, Source: string(raw)}
-	// Only the variables the widget names: an agent in the background calls this without asking.
-	env := onlyVariables(a.PanelEnv(), panelVariables(spec))
+	// Real vault values only for exactly the code the user allowed in OmaCove, and only the
+	// variables allowed with it. Any other file – new, changed, or from elsewhere – runs
+	// with placeholders: $NAME stands for each value (an agent calls this without asking).
 	dir, _ := filepath.Abs(filepath.Dir(file))
+	full := a.PanelEnv()
+	vars, declared := widgetVaultVars(spec)
+	var env []string
+	ap := readApprovals(approvalsPath(configPath))
+	fp := sourceFingerprint(spec.Source)
+	panelsDir, _ := filepath.Abs(a.Config.PanelsDir)
+	approved := sameDir(dir, panelsDir) && ap.allowedFP(id, fp)
+	if approved {
+		env = onlyVariables(full, ap.vaultFor(id, fp))
+	} else {
+		for _, n := range vars {
+			env = append(env, n+"=$"+n)
+		}
+	}
 	res := checkWidget(context.Background(), dir, id, string(raw), env)
 	if res.Err != nil {
 		fmt.Fprintln(stderr, "FAILED:", res.Err)
@@ -132,6 +147,14 @@ func cliCheck(configPath, file string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Command: %s\n", firstLines(res.Command, 6, 200))
 	default:
 		fmt.Fprintln(stdout, "Command: none")
+	}
+	switch {
+	case approved:
+		fmt.Fprintf(stdout, "Vault: %s (allowed in OmaCove)\n", varList(ap.vaultFor(id, fp)))
+	case declared:
+		fmt.Fprintf(stdout, "Vault: %s (meta.vault) – NOT allowed in OmaCove yet: ran with placeholders $NAME instead of the values\n", varList(vars))
+	default:
+		fmt.Fprintf(stdout, "Vault: %s (names in the code; declare them in meta.vault) – NOT allowed in OmaCove yet: ran with placeholders $NAME instead of the values\n", varList(vars))
 	}
 	if res.Every > 0 {
 		fmt.Fprintf(stdout, "Refresh: every %s\n", res.Every)
@@ -164,4 +187,23 @@ func onlyVariables(env, names []string) []string {
 		}
 	}
 	return out
+}
+
+// varList prints variable names as $A, $B (or "none").
+func varList(vars []string) string {
+	if len(vars) == 0 {
+		return "none"
+	}
+	return "$" + strings.Join(vars, ", $")
+}
+
+// sameDir reports whether a and b are the same folder (symlinks resolved).
+func sameDir(a, b string) bool {
+	if ra, err := filepath.EvalSymlinks(a); err == nil {
+		a = ra
+	}
+	if rb, err := filepath.EvalSymlinks(b); err == nil {
+		b = rb
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
 }

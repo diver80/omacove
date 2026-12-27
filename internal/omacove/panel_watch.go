@@ -18,11 +18,19 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// Coding agents write panels straight into the panels folder. OmaCove watches it: a new
-// file arrives as a panel switched off, a changed one replaces its panel. A command nobody
-// has allowed yet – new, or changed outside OmaCove – does not run until the user allows it
-// in the main window, where it is shown. What OmaCove writes itself (and what the user made
-// in OmaCove: with its AI, from a template or an import) needs no approval.
+// Coding agents write widgets straight into the widgets folder. OmaCove watches it: a new
+// file arrives as a widget switched off, a changed one replaces its widget. Code nobody has
+// allowed yet – new, changed outside OmaCove, written or changed by OmaCove's own AI, or
+// imported – does not run at all until the user allows exactly that code in the main
+// window, where it is shown: not its command, not its run() calls, not its JavaScript in
+// OmaCove's engine or in the web views (which could fetch()). Only OmaCove's own templates
+// are allowed as delivered.
+//
+// A widget gets only the vault variables allowed with its code: the ones its meta.vault
+// declares, or – for a widget without that declaration – the ones its code names, worked
+// out when it is allowed (or once, when the approvals of before are taken over) and kept
+// with the approval. A widget that runs without approval (the setting that trusts the
+// folder) gets none.
 
 // ownWrites remembers what SavePanel wrote, so the watch can tell OmaCove's own changes.
 var ownWrites = struct {
@@ -43,14 +51,18 @@ func isOwnWrite(path string, data []byte) bool {
 	return ok && sum == sha256.Sum256(data)
 }
 
-// commandFingerprint identifies what a panel runs: its command and its actions' commands.
-// It is "" for a panel that runs nothing (and for the built-in modules, which run no scripts).
+// commandFingerprint identifies what a panel runs: a widget's whole code, or a panel's
+// command and its actions' commands. It is "" for a panel that runs nothing – and for the
+// built-in modules, which run OmaCove's Go code, never a script (Normalize strips any).
 func commandFingerprint(p *PanelSpec) string {
-	if p == nil || p.BuiltinKind != "" {
+	if p == nil {
 		return ""
 	}
 	if p.Type == PanelTypeJSX {
-		return sourceFingerprint(p.Source) // a widget's code runs commands: any change counts
+		return sourceFingerprint(p.Source) // all of a widget's code runs: any change counts
+	}
+	if isKnownBuiltinKind(p.BuiltinKind) && !hasCommands(p) {
+		return ""
 	}
 	var parts []string
 	if c := strings.TrimSpace(p.Command); c != "" {
@@ -68,13 +80,80 @@ func commandFingerprint(p *PanelSpec) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// approvals are the commands the user allowed, by panel ID. They live next to the
-// configuration, outside the panels folder the agents work in.
+// hasCommands reports whether p carries a shell command of its own (main or action).
+func hasCommands(p *PanelSpec) bool {
+	if strings.TrimSpace(p.Command) != "" {
+		return true
+	}
+	for _, a := range p.Actions {
+		if strings.TrimSpace(a.Command) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// widgetVaultVars is what p may take from the vault when it is allowed: its meta.vault
+// (declared), else the variables its code names.
+func widgetVaultVars(p *PanelSpec) (vars []string, declared bool) {
+	if p == nil {
+		return nil, false
+	}
+	if p.Type == PanelTypeJSX {
+		if v, ok := declaredVault(p.Source); ok {
+			return v, true
+		}
+	}
+	return panelVariables(p), false
+}
+
+// declaredVault reads a widget's meta.vault without running anything but its top-level
+// code (in OmaCove's engine, without commands and without network).
+func declaredVault(src string) ([]string, bool) {
+	if strings.TrimSpace(src) == "" {
+		return nil, false
+	}
+	c := compileWidget(os.TempDir(), "vault"+WidgetExt, src)
+	if c.Err != nil {
+		return nil, false
+	}
+	l, err := loadWidgetLogic("vault", c.Code, nil)
+	if err != nil {
+		return nil, false
+	}
+	defer l.close()
+	m := l.meta()
+	if m.Vault == nil {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, n := range m.Vault {
+		if n = NormalizeEnvVarName(n); n != "" && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	sort.Strings(out)
+	return out, true
+}
+
+// approvals are the commands the user allowed, by panel ID, and the vault variables each
+// may get. They live next to the configuration, outside the panels folder the agents work in.
 type approvals struct {
-	mu      sync.Mutex
-	path    string
-	ids     map[string]string // panel ID → commandFingerprint
-	shipped map[string]string // the templates' own: delivered with OmaCove, always allowed
+	mu        sync.Mutex
+	path      string
+	vaultPath string
+	ids       map[string]string     // panel ID → commandFingerprint
+	vault     map[string]vaultGrant // panel ID → the vault variables allowed with that code
+	shipped   map[string]string     // the templates' own: delivered with OmaCove, always allowed
+}
+
+// vaultGrant is what a widget may read from the vault: Vars, as long as its code is FP.
+type vaultGrant struct {
+	FP       string   `json:"fp"`
+	Vars     []string `json:"vars"`
+	Declared bool     `json:"declared,omitempty"` // from meta.vault, not worked out from the code
 }
 
 func approvalsPath(configPath string) string {
@@ -84,16 +163,44 @@ func approvalsPath(configPath string) string {
 	return filepath.Join(filepath.Dir(configPath), "approved-commands.json")
 }
 
-// loadApprovals reads the allowed commands. Without the file (OmaCove before 1.10) every
-// panel there is counts as allowed: they all ran before.
-func loadApprovals(path string, panels []*PanelSpec) *approvals {
-	ap := &approvals{path: path, ids: map[string]string{}, shipped: map[string]string{}}
+func vaultGrantsPath(approvalsPath string) string {
+	return filepath.Join(filepath.Dir(approvalsPath), "approved-vault.json")
+}
+
+func newApprovals(path string) *approvals {
+	ap := &approvals{path: path, vaultPath: vaultGrantsPath(path), ids: map[string]string{}, vault: map[string]vaultGrant{}, shipped: map[string]string{}}
 	for _, name := range templateNames {
 		if fp := sourceFingerprint(TemplateSource(name)); fp != "" {
 			ap.shipped[name] = fp
 		}
 	}
-	raw, err := os.ReadFile(path)
+	return ap
+}
+
+// readApprovals reads the allowed commands and vault grants without writing anything: for
+// `omacove check`, which only asks whether a file is allowed. A missing file allows nothing.
+func readApprovals(path string) *approvals {
+	ap := newApprovals(path)
+	if raw, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(raw, &ap.ids)
+	}
+	if raw, err := os.ReadFile(ap.vaultPath); err == nil {
+		_ = json.Unmarshal(raw, &ap.vault)
+	}
+	return ap
+}
+
+// loadApprovals reads the allowed commands. Without the file (OmaCove before 1.10) every
+// panel there is counts as allowed: they all ran before.
+func loadApprovals(path string, panels []*PanelSpec) *approvals {
+	ap := newApprovals(path)
+	ap.loadIDs(panels)
+	ap.loadVaultGrants(panels)
+	return ap
+}
+
+func (ap *approvals) loadIDs(panels []*PanelSpec) {
+	raw, err := os.ReadFile(ap.path)
 	if err == nil && json.Unmarshal(raw, &ap.ids) == nil {
 		// Panels converted to widgets keep what the user allowed.
 		changed := false
@@ -112,7 +219,7 @@ func loadApprovals(path string, panels []*PanelSpec) *approvals {
 		if changed {
 			ap.saveLocked()
 		}
-		return ap
+		return
 	}
 	ap.ids = map[string]string{}
 	for _, p := range panels {
@@ -121,7 +228,31 @@ func loadApprovals(path string, panels []*PanelSpec) *approvals {
 		}
 	}
 	ap.saveLocked()
-	return ap
+}
+
+// loadVaultGrants reads what each widget may take from the vault. Without the file (OmaCove
+// before the grants, when every widget got the whole vault) every allowed widget keeps the
+// variables its meta.vault declares or its code names: worked out once, kept, and shown
+// with the widget.
+func (ap *approvals) loadVaultGrants(panels []*PanelSpec) {
+	raw, err := os.ReadFile(ap.vaultPath)
+	if err == nil && json.Unmarshal(raw, &ap.vault) == nil {
+		if ap.vault == nil {
+			ap.vault = map[string]vaultGrant{}
+		}
+		return
+	}
+	ap.vault = map[string]vaultGrant{}
+	for _, p := range panels {
+		fp := commandFingerprint(p)
+		if fp == "" || ap.ids[p.ID] != fp {
+			continue
+		}
+		vars, declared := widgetVaultVars(p)
+		ap.vault[p.ID] = vaultGrant{FP: fp, Vars: vars, Declared: declared}
+		logf("watch", "%s: vault variables taken over from its code: %v", p.ID, vars)
+	}
+	ap.saveVaultLocked()
 }
 
 func (ap *approvals) saveLocked() {
@@ -131,11 +262,18 @@ func (ap *approvals) saveLocked() {
 	}
 }
 
+func (ap *approvals) saveVaultLocked() {
+	raw, _ := json.MarshalIndent(ap.vault, "", "  ")
+	if err := os.WriteFile(ap.vaultPath, raw, 0o600); err != nil {
+		logf("watch", "vault grants not saved: %v", err)
+	}
+}
+
 // allowed reports whether p's commands may run.
 func (ap *approvals) allowed(p *PanelSpec) bool {
 	fp := commandFingerprint(p)
 	if fp == "" || ap == nil {
-		return true
+		return fp == ""
 	}
 	ap.mu.Lock()
 	defer ap.mu.Unlock()
@@ -144,31 +282,73 @@ func (ap *approvals) allowed(p *PanelSpec) bool {
 
 // allowedFP reports whether the widget id may run the code with fingerprint fp.
 func (ap *approvals) allowedFP(id, fp string) bool {
-	if fp == "" || ap == nil {
-		return true
+	if fp == "" {
+		return true // no code: nothing runs
+	}
+	if ap == nil {
+		return false
 	}
 	ap.mu.Lock()
 	defer ap.mu.Unlock()
 	return ap.ids[id] == fp || ap.shipped[id] == fp
 }
 
-// allow lets p's current commands run.
+// vaultFor returns the vault variables widget id may get while it runs the code fp: none
+// unless the user allowed exactly that code.
+func (ap *approvals) vaultFor(id, fp string) []string {
+	if ap == nil || fp == "" {
+		return nil
+	}
+	ap.mu.Lock()
+	defer ap.mu.Unlock()
+	if g, ok := ap.vault[id]; ok && g.FP == fp && ap.ids[id] == fp {
+		return append([]string(nil), g.Vars...)
+	}
+	return nil
+}
+
+// grantOf returns the stored grant of id (for the detail view).
+func (ap *approvals) grantOf(id string) (vaultGrant, bool) {
+	if ap == nil {
+		return vaultGrant{}, false
+	}
+	ap.mu.Lock()
+	defer ap.mu.Unlock()
+	g, ok := ap.vault[id]
+	return g, ok && ap.ids[id] == g.FP
+}
+
+// allow lets p's current code run, with the vault variables it declares or names.
 func (ap *approvals) allow(p *PanelSpec) {
 	if ap == nil {
 		return
 	}
 	fp := commandFingerprint(p)
+	vars, declared := widgetVaultVars(p)
+	ap.allowFP(p.ID, fp, vars, declared)
+}
+
+// allowFP lets widget id run the code fp with the vault variables vars.
+func (ap *approvals) allowFP(id, fp string, vars []string, declared bool) {
 	ap.mu.Lock()
 	defer ap.mu.Unlock()
-	if ap.ids[p.ID] == fp || (fp == "" && ap.ids[p.ID] == "") {
+	if fp == "" {
+		if _, ok := ap.ids[id]; ok {
+			delete(ap.ids, id)
+			ap.saveLocked()
+		}
+		if _, ok := ap.vault[id]; ok {
+			delete(ap.vault, id)
+			ap.saveVaultLocked()
+		}
 		return
 	}
-	if fp == "" {
-		delete(ap.ids, p.ID)
-	} else {
-		ap.ids[p.ID] = fp
+	if ap.ids[id] != fp {
+		ap.ids[id] = fp
+		ap.saveLocked()
 	}
-	ap.saveLocked()
+	ap.vault[id] = vaultGrant{FP: fp, Vars: append([]string{}, vars...), Declared: declared}
+	ap.saveVaultLocked()
 }
 
 func (ap *approvals) forget(id string) {
@@ -181,12 +361,16 @@ func (ap *approvals) forget(id string) {
 		delete(ap.ids, id)
 		ap.saveLocked()
 	}
+	if _, ok := ap.vault[id]; ok {
+		delete(ap.vault, id)
+		ap.saveVaultLocked()
+	}
 }
 
 // isHeld reports whether p waits for the user to allow its commands.
 func (a *App) isHeld(p *PanelSpec) bool {
 	if a.Config != nil && a.Config.TrustWidgetFolder && p.Type == PanelTypeJSX {
-		return false // the user trusts the folder, as Übersicht does
+		return false // the user trusts the folder, as Übersicht does (without the vault)
 	}
 	return !a.approved.allowed(p)
 }
@@ -199,16 +383,41 @@ func (a *App) widgetAllowed(id, fp string) bool {
 	return a.approved.allowedFP(id, fp)
 }
 
-// allowPanel is the user's OK in the review box: the commands run from now on.
+// widgetVaultEnv is the part of the vault (and the Jira credentials) widget id gets while it
+// runs the code fp: only what was allowed with exactly that code.
+func (a *App) widgetVaultEnv(id, fp string) []string {
+	full := panelEnv(a.Vault, a.Jira) // also tells the log which values to mask
+	return onlyVariables(full, a.approved.vaultFor(id, fp))
+}
+
+// allowPanel is the user's OK for p's code as it is now. Prefer allowPanelShown, which
+// checks that this is the code the user saw.
 func (a *App) allowPanel(p *PanelSpec) {
+	a.allowPanelShown(p, commandFingerprint(p))
+}
+
+// allowPanelShown is the user's OK in the review box: shownFP is the code the box showed.
+// When the code changed since (an agent rewrote the file), nothing is allowed: the box
+// shows the new code and asks again.
+func (a *App) allowPanelShown(p *PanelSpec, shownFP string) bool {
+	if p == nil {
+		return false
+	}
+	if commandFingerprint(p) != shownFP {
+		logf("watch", "%s: the code changed while it was shown – not allowed", p.ID)
+		a.toast(fmt.Sprintf(T("„%s“ hat sich geändert – bitte den neuen Code prüfen"), p.Title))
+		return false
+	}
 	a.approved.allow(p)
-	logf("watch", "%s: commands allowed by the user", p.ID)
+	logf("watch", "%s: code allowed by the user (vault: %v)", p.ID, a.approved.vaultFor(p.ID, shownFP))
 	if p.Type == PanelTypeJSX {
+		a.syncAllPanelRuntimes() // starts the widget: until now its code was not even loaded
 		a.refreshWidget(p.ID)
 		a.toast(fmt.Sprintf(T("„%s“ freigegeben"), p.Title))
-		return
+		return true
 	}
 	a.refreshPanelAsync(p, fmt.Sprintf(T("„%s“ freigegeben"), p.Title))
+	return true
 }
 
 // watchPanels follows the panels folder while the app runs.

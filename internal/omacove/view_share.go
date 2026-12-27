@@ -389,7 +389,8 @@ func (a *App) importPanels(b *ShareBundle) {
 			Step: len(src.PromptHistory) + 1, Prompt: T("Importiert aus ") + a.importSource,
 			Provider: "import", Timestamp: time.Now().Format("15:04:05"),
 		})
-		a.approved.allow(&p) // the import dialog showed its commands
+		// not allowed by importing: its code waits in the review box, shown in full with the
+		// vault variables it gets
 		_ = SavePanel(a.Config.PanelsDir, &p)
 		a.panels = append(a.panels, &p)
 		last = p.ID
@@ -400,7 +401,7 @@ func (a *App) importPanels(b *ShareBundle) {
 	}
 	a.showImport.Set(false)
 	a.importBundle = nil
-	a.toast(fmt.Sprintf(T("%d Widget(s) importiert – auf dem Dashboard; Desktop und Menüleiste schaltest du ein"), len(b.Panels)))
+	a.toast(fmt.Sprintf(T("%d Widget(s) importiert – sie laufen erst, wenn du ihren Code freigibst"), len(b.Panels)))
 }
 
 // uniquePanelID keeps id when it is free, else derives a free one.

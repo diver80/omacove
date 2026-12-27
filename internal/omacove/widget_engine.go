@@ -35,6 +35,7 @@ const widgetScheme = "omacove"
 type widgetRun struct {
 	id    string
 	fp    string // the fingerprint of the source it runs (approvals)
+	held  bool   // its code is not allowed: nothing of it is loaded or run
 	code  *compiledWidget
 	logic *widgetLogic
 	err   string // why it does not run: a compile or load error
@@ -53,6 +54,32 @@ type widgetRun struct {
 type widgetEngine struct {
 	mu   sync.Mutex
 	runs map[string]*widgetRun
+
+	served map[*mygo.Page]map[string]bool // page → the widgets whose documents it was served
+}
+
+// noteServed remembers that page pg was served a document with the widgets ids.
+func (e *widgetEngine) noteServed(pg *mygo.Page, ids []string) {
+	if e == nil || pg == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.served == nil {
+		e.served = map[*mygo.Page]map[string]bool{}
+	}
+	m := map[string]bool{}
+	for _, id := range ids {
+		m[id] = true
+	}
+	e.served[pg] = m // a page shows one document at a time: the last one counts
+}
+
+// pageServes reports whether page pg shows widget id.
+func (e *widgetEngine) pageServes(pg *mygo.Page, id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.served[pg][id]
 }
 
 func (e *widgetEngine) get(id string) *widgetRun {
@@ -137,9 +164,10 @@ func (a *App) ensureWidget(p *PanelSpec) *widgetRun {
 		a.eng = &widgetEngine{runs: map[string]*widgetRun{}}
 	}
 	fp := sourceFingerprint(p.Source)
+	held := !a.widgetAllowed(p.ID, fp)
 	a.eng.mu.Lock()
 	wr := a.eng.runs[p.ID]
-	if wr != nil && wr.fp == fp {
+	if wr != nil && wr.fp == fp && wr.held == held {
 		a.eng.mu.Unlock()
 		return wr
 	}
@@ -158,10 +186,13 @@ func (a *App) ensureWidget(p *PanelSpec) *widgetRun {
 
 	// Compile and load before publishing wr into a.eng.runs so concurrent callers
 	// (such as WidgetBridge.Dispatch) never observe a half-initialized widgetRun.
-	wr = &widgetRun{id: p.ID, fp: fp, pages: pages, kick: make(chan struct{}, 1)}
+	wr = &widgetRun{id: p.ID, fp: fp, held: held, pages: pages, kick: make(chan struct{}, 1)}
 	wr.code = compileWidget(a.Config.PanelsDir, p.ID+WidgetExt, p.Source)
 	var logic *widgetLogic
-	if wr.code.Err != nil {
+	if held {
+		// Not allowed yet: none of its code runs – not its top level, init or timers here,
+		// and its pages get no bundle (widgetBundleScript). Allowing it starts it.
+	} else if wr.code.Err != nil {
 		wr.err = wr.code.Err.Error()
 	} else if l, err := loadWidgetLogic(p.ID, wr.code.Code, a); err != nil {
 		wr.err = err.Error()
@@ -176,7 +207,7 @@ func (a *App) ensureWidget(p *PanelSpec) *widgetRun {
 
 	a.eng.mu.Lock()
 	if cur := a.eng.runs[p.ID]; cur != nil && cur != old {
-		if cur.fp == fp {
+		if cur.fp == fp && cur.held == held {
 			a.eng.mu.Unlock()
 			if logic != nil {
 				logic.close()
@@ -288,7 +319,7 @@ func (a *App) widgetRunOnce(wr *widgetRun, l *widgetLogic, shell string, isFunc 
 			return
 		}
 		start := time.Now()
-		out, errText, exit := a.execWidgetShell(wr.id, shell)
+		out, errText, exit := a.execWidgetShell(wr.id, wr.fp, shell)
 		l.commandRan(out, errText)
 		run := panelRun{At: start, Duration: time.Since(start), Exit: exit, Output: maskSecrets(firstLines(out, 8, 200))}
 		if errText != "" && strings.TrimSpace(out) == "" {
@@ -329,10 +360,12 @@ func (a *App) afterWidgetRun(wr *widgetRun, l *widgetLogic, runErr string) {
 	})
 }
 
-// execWidgetShell runs a widget's command in the widgets folder, as Übersicht does, with
-// the vault's variables. It returns stdout, the error (stderr or exit code) and the exit code.
-func (a *App) execWidgetShell(id, cmdStr string) (out, errText string, exit int) {
-	return runWidgetShell(a.Config.PanelsDir, panelEnv(a.Vault, a.Jira), cmdStr)
+// execWidgetShell runs a command of the widget id running the code fp in the widgets
+// folder, as Übersicht does, with the vault variables allowed with that code (none when
+// it runs unapproved, in a trusted folder). It returns stdout, the error (stderr or exit
+// code) and the exit code.
+func (a *App) execWidgetShell(id, fp, cmdStr string) (out, errText string, exit int) {
+	return runWidgetShell(a.Config.PanelsDir, a.widgetVaultEnv(id, fp), cmdStr)
 }
 
 // runWidgetShell runs a widget's shell command in the widget folder, with the vault's
@@ -376,10 +409,10 @@ func (a *App) runWidgetCommand(id, cmd string) (string, error) {
 		return "", errors.New(T("Shell-Befehle sind auf Mobilgeräten nicht verfügbar"))
 	}
 	wr := a.eng.get(id)
-	if wr == nil || !a.widgetAllowed(id, wr.fp) {
+	if wr == nil || wr.held || !a.widgetAllowed(id, wr.fp) {
 		return "", errors.New(T("Wartet auf deine Freigabe in OmaCove"))
 	}
-	out, errText, exit := a.execWidgetShell(id, cmd)
+	out, errText, exit := a.execWidgetShell(id, wr.fp, cmd)
 	if exit != 0 && strings.TrimSpace(out) == "" {
 		return out, errors.New(errText)
 	}
@@ -492,10 +525,16 @@ func (b *WidgetBridge) Hello(ctx context.Context, id string) (json.RawMessage, e
 	return json.RawMessage(st), nil
 }
 
-// Run runs a command for widget id (uebersicht's run) and returns its output.
-func (b *WidgetBridge) Run(id, cmd string) (string, error) {
+// Run runs a command for widget id (uebersicht's run) and returns its output. Only a page
+// that was served widget id may run commands as it: the code of one widget must not borrow
+// another's vault variables.
+func (b *WidgetBridge) Run(ctx context.Context, id, cmd string) (string, error) {
 	if b.a.eng == nil {
 		return "", errors.New("no widgets")
+	}
+	if pg := mygo.CallerPage(ctx); pg != nil && !b.a.eng.pageServes(pg, id) {
+		logf("widget", "%s: run() refused – the calling page does not show this widget", id)
+		return "", errors.New("this page does not show widget " + id)
 	}
 	return b.a.runWidgetCommand(id, cmd)
 }
@@ -600,6 +639,7 @@ func (a *App) serveWidgets(w http.ResponseWriter, r *http.Request) {
 		}
 		var doc string
 		mygo.RunOnMain(func() { doc = a.widgetDocument(mode, []string{id}, nil) })
+		a.eng.noteServed(mygo.CallerPage(r.Context()), []string{id})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(doc))
 	case p == "sidebar":
@@ -614,6 +654,7 @@ func (a *App) serveWidgets(w http.ResponseWriter, r *http.Request) {
 		mygo.RunOnMain(func() {
 			ids, pos := a.desktopWidgets(n)
 			doc = a.widgetDocument("desktop", ids, pos)
+			a.eng.noteServed(mygo.CallerPage(r.Context()), ids)
 		})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(doc))
@@ -642,6 +683,11 @@ func (a *App) widgetBundleScript(id string) string {
 	p := a.findPanel(id)
 	if p == nil || p.Type != PanelTypeJSX {
 		return fmt.Sprintf("window.__omamac.failed(%s, %q);", idJSON, "no such widget")
+	}
+	if !a.widgetAllowed(id, sourceFingerprint(p.Source)) {
+		// its code waits for the user's OK: the page gets none of it (its render could fetch())
+		msg, _ := json.Marshal(T("Wartet auf deine Freigabe in OmaCove"))
+		return fmt.Sprintf("window.__omamac.failed(%s, %s);", idJSON, msg)
 	}
 	c := compileWidget(a.Config.PanelsDir, id+WidgetExt, p.Source)
 	if c.Err != nil {

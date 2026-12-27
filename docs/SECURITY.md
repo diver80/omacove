@@ -1,0 +1,65 @@
+# Widgets, approvals and the vault
+
+OmaCove runs code that others write: its own AI, coding agents in the widget folder,
+editors, shared `.omacove` files. Text the AI reads (a web page, a mail, a ticket) can carry
+a prompt injection, so **AI output counts as untrusted code**, just like a file from outside.
+
+## Rules
+
+1. **Nothing runs before an explicit approval of exactly that code.** A widget's approval is
+   the SHA-256 of its whole `.jsx` file (`commandFingerprint`/`sourceFingerprint`). That file
+   is everything that executes: the `command` string or function, every `run()` call, `init`,
+   `updateState`, `render` and any `fetch()` in the engine or the web view. Until it is
+   allowed OmaCove does not load its logic, does not run its command, and serves its pages no
+   bundle (they show "waiting for your approval"). This holds for widgets the built-in AI
+   creates or refines, files an agent writes, imports, and restoring an earlier AI step. The
+   review box shows the full code, the vault variables it will get and the web addresses it
+   names; its "Allow" button allows the fingerprint it showed: if the file changed meanwhile,
+   nothing is allowed. Only OmaCove's own templates are allowed as delivered.
+2. **All code is in the one file.** Widgets import only OmaCove's runtime modules and data
+   files (`.json`, `.css`, `.txt`, `.svg`) inside the widget folder; no other scripts, no
+   `node_modules`, nothing outside the folder or hidden. So the file's fingerprint covers
+   everything that runs, and no widget can bundle the vault's file into its page.
+3. **A widget gets only the vault variables it declares.** `export const meta = { vault:
+   ["JIRA_X_API_TOKEN"] }`. The list is part of the approved code and shown before approval.
+   Widgets without `meta.vault` get the names their code uses (`$NAME`, `${NAME}`,
+   `process.env.NAME`, `os.Getenv("NAME")`, `os.environ[...]`, `ENV[...]`, `ENVIRON[...]`,
+   `printenv NAME`), worked out when they are allowed and kept with the approval in
+   `approved-vault.json` next to the config. **Migration:** on the first start with this
+   version every widget that is already allowed keeps exactly the names its code uses (no
+   longer the whole vault); the detail view shows what it gets. A widget that calls a script
+   file reading other variables must list them in `meta.vault`.
+4. **"Run changed widgets without asking"** (trust the folder, as Übersicht does) runs
+   unapproved code, but **without any vault value**: secrets need an approval.
+5. **Built-in modules cannot be claimed.** Only OmaCove's known kinds are built in, never a
+   widget file, and a module carries no script: `Normalize` clears unknown `builtin_kind`
+   values and strips commands from modules, so AI output, state files in the folder and
+   imports cannot skip the approval that way.
+6. **`omacove check`** uses real vault values only for a file in the widget folder whose code
+   is allowed in OmaCove, and only its granted variables. Any other file runs with
+   placeholders (`SHOP_TOKEN=$SHOP_TOKEN`) and says so. The AI's own check of a widget it
+   wrote is dry: compile, load and render in OmaCove's JS engine without command, `run()`,
+   `fetch()` or vault; its command first runs after the approval.
+7. **Pages run commands only as their own widget.** `OmaCove.Run(id, …)` from a web view is
+   refused when that page was not served widget `id`.
+
+## Network (fetch) – decision
+
+Approved widget code may use the network (`fetch` in the engine and in the web view, `curl`
+in commands): that is what most widgets are for, and Übersicht widgets expect it. A
+Content-Security-Policy would break images, fonts and APIs of ordinary widgets without
+stopping a determined exfiltration (images, links, `run("curl …")`). Instead the approval
+covers the network: unapproved code has none (no bundle in the page, no engine, `fetch()`
+refused in the AI check and while reading a widget's meta), and the review box lists the
+addresses the code names.
+
+## Residual risks
+
+- Approved code can send what it can read (its granted vault values, its command's output)
+  anywhere; the approval is the user's judgement of that code. URLs built at runtime are not
+  listed in the review box.
+- Widgets that share a desktop page share a JS context: approved widget A can read widget B's
+  state there and call `run()` as B (B's grant).
+- The "trust the folder" setting runs unapproved code (without vault values) – including its
+  network access.
+- Data files a widget imports may change without a new approval (they hold no code).
