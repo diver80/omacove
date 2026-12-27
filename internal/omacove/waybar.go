@@ -20,22 +20,22 @@ import (
 
 // Omarchy's top bar is Waybar, whose tray shows an item's icon but not its text: there,
 // OmaCove's menu bar items are Waybar modules instead. The app writes what they show to
-// bar.json; `omamac waybar N`, which Waybar runs for each module, prints the Nth item in
+// bar.json; `omacove waybar N`, which Waybar runs for each module, prints the Nth item in
 // the menu bar (0 is OmaCove's own) as Waybar's JSON whenever it changes, and a click runs
-// `omamac open N`, which the running app gets (single instance, cmd/omamac). Fixed slots
+// `omacove open N`, which the running app gets (single instance, cmd/omacove). Fixed slots
 // keep Waybar's configuration the same as panels come and go; an empty one is hidden.
-// While a slot's module runs, its panel has no tray icon. `omamac waybar install` sets it
+// While a slot's module runs, its panel has no tray icon. `omacove waybar install` sets it
 // all up in ~/.config/waybar.
 
-// barSlots is the number of panel modules `omamac waybar install` adds.
+// barSlots is the number of panel modules `omacove waybar install` adds.
 const barSlots = 6
 
 // barDir holds bar.json and the PID files of the running modules.
 func barDir() string {
 	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "omamac")
+		return filepath.Join(d, "omacove")
 	}
-	return filepath.Join(os.TempDir(), fmt.Sprintf("omamac-%d", os.Getuid()))
+	return filepath.Join(os.TempDir(), fmt.Sprintf("omacove-%d", os.Getuid()))
 }
 
 func barStatePath() string        { return filepath.Join(barDir(), "bar.json") }
@@ -192,13 +192,13 @@ func readBarState() *barState {
 		return nil
 	}
 	var st barState
-	if json.Unmarshal(raw, &st) != nil || !processRuns(st.PID, "omamac") {
+	if json.Unmarshal(raw, &st) != nil || !processRuns(st.PID, "omacove") {
 		return nil
 	}
 	return &st
 }
 
-// cliWaybarFollow is `omamac waybar N`: it prints slot's item whenever it changes, until
+// cliWaybarFollow is `omacove waybar N`: it prints slot's item whenever it changes, until
 // Waybar stops it.
 func cliWaybarFollow(slot int, stdout io.Writer) int {
 	stop := make(chan os.Signal, 1)
@@ -223,7 +223,7 @@ func cliWaybarFollow(slot int, stdout io.Writer) int {
 	}
 }
 
-const barUsage = `usage: omamac bar <install | uninstall | N>
+const barUsage = `usage: omacove bar <install | uninstall | N>
 
   install     put the menu bar items on the top bar, with their text; a click opens
               the panel: Omarchy's own bar (~/.config/omarchy/shell.json), else
@@ -232,10 +232,10 @@ const barUsage = `usage: omamac bar <install | uninstall | N>
   uninstall   take them off again, and keep OmaCove from adding them
   N           what Omarchy's bar runs: prints the Nth menu bar item once (0: OmaCove)
 
-omamac waybar N runs as Waybar's module instead: it prints the item as it changes.
+omacove waybar N runs as Waybar's module instead: it prints the item as it changes.
 `
 
-// cliBar is `omamac bar …` and `omamac waybar …`.
+// cliBar is `omacove bar …` and `omacove waybar …`.
 func cliBar(configPath string, args []string, follow bool, stdout, stderr io.Writer) int {
 	if len(args) != 1 {
 		fmt.Fprint(stderr, barUsage)
@@ -243,7 +243,7 @@ func cliBar(configPath string, args []string, follow bool, stdout, stderr io.Wri
 	}
 	switch args[0] {
 	case "install", "uninstall":
-		bin := omamacCommand()
+		bin := omacoveCommand()
 		var changed bool
 		var err error
 		if args[0] == "install" {
@@ -256,7 +256,7 @@ func cliBar(configPath string, args []string, follow bool, stdout, stderr io.Wri
 			changed, err = takeDownBar(stdout)
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, "omamac:", err)
+			fmt.Fprintln(stderr, "omacove:", err)
 			return 1
 		}
 		saveWaybarMode(configPath, map[string]string{"install": "on", "uninstall": "off"}[args[0]])
@@ -495,16 +495,16 @@ func takeDownWaybar(out io.Writer) (bool, error) {
 	return uninstallWaybar(cfg, firstConfigIn(system), out)
 }
 
-// omamacCommand is how Waybar runs OmaCove: the command on the PATH when it is this
-// program (~/.local/bin/omamac of install.sh, which stays as the app updates), else
+// omacoveCommand is how Waybar runs OmaCove: the command on the PATH when it is this
+// program (~/.local/bin/omacove of install.sh, which stays as the app updates), else
 // this program's path.
-func omamacCommand() string {
+func omacoveCommand() string {
 	self, err := os.Executable()
 	if err != nil {
-		return "omamac"
+		return "omacove"
 	}
 	self, _ = filepath.EvalSymlinks(self)
-	if p, err := exec.LookPath("omamac"); err == nil {
+	if p, err := exec.LookPath("omacove"); err == nil {
 		if real, _ := filepath.EvalSymlinks(p); real == self {
 			return p
 		}
@@ -513,27 +513,27 @@ func omamacCommand() string {
 }
 
 const (
-	waybarModulesFile = "omamac.jsonc"
-	waybarCSSStart    = "/* omamac-start: written by `omamac waybar install` */"
-	waybarCSSEnd      = "/* omamac-end */"
+	waybarModulesFile = "omacove.jsonc"
+	waybarCSSStart    = "/* omacove-start: written by `omacove waybar install` */"
+	waybarCSSEnd      = "/* omacove-end */"
 )
 
 // waybarModuleNames are the modules in the order they go into modules-right.
 func waybarModuleNames() []string {
 	var names []string
 	for i := 1; i <= barSlots; i++ {
-		names = append(names, fmt.Sprintf("custom/omamac-%d", i))
+		names = append(names, fmt.Sprintf("custom/omacove-%d", i))
 	}
-	return append(names, "custom/omamac")
+	return append(names, "custom/omacove")
 }
 
-// waybarModules is omamac.jsonc: the definitions of the modules, which Waybar's
+// waybarModules is omacove.jsonc: the definitions of the modules, which Waybar's
 // configuration includes.
 func waybarModules(bin string) string {
 	run := shellQuote(bin)
 	mods := map[string]any{}
 	for slot := 0; slot <= barSlots; slot++ {
-		name, open := fmt.Sprintf("custom/omamac-%d", slot), fmt.Sprintf("%s open %d", run, slot)
+		name, open := fmt.Sprintf("custom/omacove-%d", slot), fmt.Sprintf("%s open %d", run, slot)
 		m := map[string]any{
 			"exec":             fmt.Sprintf("%s waybar %d", run, slot),
 			"return-type":      "json",
@@ -542,14 +542,14 @@ func waybarModules(bin string) string {
 			"on-click":         open,
 		}
 		if slot == 0 {
-			name = "custom/omamac"
+			name = "custom/omacove"
 			m["on-click"] = run + " open"
 			m["on-click-right"] = run + " open studio"
 		}
 		mods[name] = m
 	}
 	data, _ := json.MarshalIndent(mods, "", "  ")
-	return "// Written by `omamac waybar install`; `omamac waybar uninstall` removes it.\n" + string(data) + "\n"
+	return "// Written by `omacove waybar install`; `omacove waybar uninstall` removes it.\n" + string(data) + "\n"
 }
 
 var (
@@ -582,7 +582,7 @@ func waybarModulesText() string {
 // addToWaybarConfig puts OmaCove's modules first in modules-right and includes their
 // definitions from include. It changes nothing when they are there already.
 func addToWaybarConfig(text, include string) (string, error) {
-	if strings.Contains(text, `"custom/omamac"`) {
+	if strings.Contains(text, `"custom/omacove"`) {
 		return text, nil
 	}
 	mr := firstMatch(reModulesRight, text)
@@ -632,7 +632,7 @@ func waybarCSS() string {
 }
 
 // installWaybar puts OmaCove's modules into the configuration cfg: their definitions
-// next to it (omamac.jsonc, running bin), their names first in modules-right, their
+// next to it (omacove.jsonc, running bin), their names first in modules-right, their
 // spacing in its style.css. changed: something was written.
 func installWaybar(cfg, bin string, out io.Writer) (changed bool, err error) {
 	dir := filepath.Dir(cfg)
@@ -655,7 +655,7 @@ func installWaybar(cfg, bin string, out io.Writer) (changed bool, err error) {
 			cfg, err, modules, strings.Join(waybarModuleNames(), ", "))
 	}
 	if edited != string(text) {
-		backup := fmt.Sprintf("%s.omamac-backup-%s", cfg, time.Now().Format("20060102-150405"))
+		backup := fmt.Sprintf("%s.omacove-backup-%s", cfg, time.Now().Format("20060102-150405"))
 		if err := os.WriteFile(backup, text, 0o644); err != nil {
 			return changed, err
 		}
@@ -763,7 +763,7 @@ func (a *App) autoBar(mode string, n int) {
 		time.Sleep(3 * time.Second)
 	}
 	var log bytes.Buffer
-	changed, err := setUpBar(omamacCommand(), n, &log)
+	changed, err := setUpBar(omacoveCommand(), n, &log)
 	a.updateUI(func() {
 		if err != nil {
 			logf("bar", "not set up: %v", err)
@@ -793,7 +793,7 @@ func (a *App) syncOmarchyBar() {
 	}
 	a.barSyncing, a.barModules = true, n
 	go func() {
-		_, err := setUpOmarchyBar(omamacCommand(), n, io.Discard)
+		_, err := setUpOmarchyBar(omacoveCommand(), n, io.Discard)
 		a.updateUI(func() {
 			a.barSyncing = false
 			if err != nil {
@@ -814,7 +814,7 @@ func (a *App) setBar(on bool) {
 		var changed bool
 		var err error
 		if on {
-			changed, err = setUpBar(omamacCommand(), n, &log)
+			changed, err = setUpBar(omacoveCommand(), n, &log)
 		} else {
 			changed, err = takeDownBar(&log)
 		}
@@ -848,7 +848,7 @@ func restartWaybar(out io.Writer) {
 	fmt.Fprintln(out, "Restart Waybar to see OmaCove in it.")
 }
 
-// HandleOpen is `omamac open [what]` (Linux), from Waybar or a key: OmaCove's launcher,
+// HandleOpen is `omacove open [what]` (Linux), from Waybar or a key: OmaCove's launcher,
 // the main window ("studio", "dashboard"), or a panel's popover by its slot or ID.
 // Without "open", a second start of the app shows the main window.
 func (a *App) HandleOpen(args []string) {

@@ -70,7 +70,7 @@ func TestPanelRunFailureAndStderr(t *testing.T) {
 
 // The log never holds a secret value: it shows the variable's name.
 func TestLogMasksSecrets(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "omamac.log")
+	path := filepath.Join(t.TempDir(), "omacove.log")
 	prev := setLogPath(path)
 	t.Cleanup(func() { setLogPath(prev); setLogSecrets(nil) })
 	setLogSecrets([]string{"MY_TOKEN=tok-1234567890", "SHORT=abc"})
@@ -225,14 +225,14 @@ func TestAgentScriptQuotesThePrompt(t *testing.T) {
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\" > '"+out+"'\nprintf '%s' \"$PATH\" >> '"+out+"'\n"), 0o755)
 	prompt := "it's a \"test\" with $HOME and `date` and \\n"
 	script := filepath.Join(tmp, "run.command")
-	_ = os.WriteFile(script, []byte(agentScript(ws, "/opt/omamac bin", fake, []string{"-i", prompt}, "OmaCove · test")), 0o700)
-	if b, err := exec.Command("/bin/zsh", script).CombinedOutput(); err != nil {
+	_ = os.WriteFile(script, []byte(agentScript(ws, "/opt/omacove bin", fake, []string{"-i", prompt}, "OmaCove · test")), 0o700)
+	if b, err := exec.Command(scriptShell(), script).CombinedOutput(); err != nil { // zsh on macOS, else bash/sh like the app
 		t.Fatalf("script: %v %s", err, b)
 	}
 	raw, _ := os.ReadFile(out)
 	lines := strings.Split(string(raw), "\n")
 	realWS, _ := filepath.EvalSymlinks(ws)
-	if len(lines) < 4 || (lines[0] != ws && lines[0] != realWS) || lines[1] != "-i" || lines[2] != prompt || !strings.HasPrefix(lines[3], "/opt/omamac bin:") {
+	if len(lines) < 4 || (lines[0] != ws && lines[0] != realWS) || lines[1] != "-i" || lines[2] != prompt || !strings.HasPrefix(lines[3], "/opt/omacove bin:") {
 		t.Fatalf("agent got %q", lines)
 	}
 	if _, err := os.Stat(script); err == nil {
@@ -240,7 +240,7 @@ func TestAgentScriptQuotesThePrompt(t *testing.T) {
 	}
 }
 
-// AGENTS.md names the variables, never their values; the omamac command is next to the config.
+// AGENTS.md names the variables, never their values; the omacove command is next to the config.
 func TestAgentWorkspace(t *testing.T) {
 	app := newTestApp(t)
 	if err := app.Vault.Set("SHOP_TOKEN", "value-not-for-agents", "the shop's API token"); err != nil {
@@ -256,9 +256,9 @@ func TestAgentWorkspace(t *testing.T) {
 	if claude, _ := os.ReadFile(filepath.Join(app.Config.PanelsDir, "CLAUDE.md")); string(claude) != "@AGENTS.md\n" {
 		t.Fatalf("CLAUDE.md: %q", claude)
 	}
-	wrapper := filepath.Join(app.cliBinDir(), "omamac")
+	wrapper := filepath.Join(app.cliBinDir(), "omacove")
 	if st, err := os.Stat(wrapper); err != nil || st.Mode()&0o111 == 0 {
-		t.Fatalf("no omamac command: %v", err)
+		t.Fatalf("no omacove command: %v", err)
 	}
 	// LoadPanels and the watch don't take the Markdown files for panels
 	panels, _ := LoadPanels(app.Config.PanelsDir)
@@ -269,7 +269,7 @@ func TestAgentWorkspace(t *testing.T) {
 	}
 }
 
-// omamac check runs a widget, masks secret values and fails with the script.
+// omacove check runs a widget, masks secret values and fails with the script.
 func TestCLICheck(t *testing.T) {
 	app := newTestApp(t)
 	_ = app.Vault.Set("SHOP_TOKEN", "value-not-for-agents", "")
@@ -353,13 +353,26 @@ func TestLauncherSendsSentencesToTheAgent(t *testing.T) {
 }
 
 // Ghostty gets the script through AppleScript, quoted; the others open the .command file.
+// The macOS commands are built on every system; the AppleScript is compiled only on a
+// Mac with Ghostty, whose dictionary osacompile needs.
 func TestTerminalCommand(t *testing.T) {
+	old := goos
+	goos = "darwin"
+	t.Cleanup(func() { goos = old })
 	cmd := terminalCommand("Ghostty", `/tmp/a "b"\c.command`)
 	if cmd.Args[0] != "osascript" || !strings.Contains(cmd.Args[2], `set command of cfg to "/tmp/a \"b\"\\c.command"`) {
 		t.Fatalf("Ghostty: %q", cmd.Args)
 	}
 	if cmd := terminalCommand("Terminal", "/tmp/x.command"); strings.Join(cmd.Args, " ") != "open -a Terminal /tmp/x.command" {
 		t.Fatalf("Terminal: %q", cmd.Args)
+	}
+	if _, err := exec.LookPath("osacompile"); err != nil {
+		t.Log("no osacompile: the AppleScript is not compiled")
+		return
+	}
+	if _, err := os.Stat("/Applications/Ghostty.app"); err != nil {
+		t.Log("no Ghostty: the AppleScript is not compiled")
+		return
 	}
 	if out, err := exec.Command("osacompile", "-o", filepath.Join(t.TempDir(), "x.scpt"), "-e", terminalCommand("Ghostty", "/tmp/x").Args[2]).CombinedOutput(); err != nil {
 		t.Fatalf("the AppleScript does not compile: %v %s", err, out)
@@ -472,11 +485,11 @@ func TestRunAgentProcess(t *testing.T) {
 	fake := filepath.Join(t.TempDir(), "claude")
 	_ = os.WriteFile(fake, []byte(`#!/bin/sh
 read -r msg
-case "$PATH" in "`+bin+`":*) ;; *) echo '{"type":"result","is_error":true,"result":"omamac not first in PATH"}'; exit 1;; esac
+case "$PATH" in "`+bin+`":*) ;; *) echo '{"type":"result","is_error":true,"result":"omacove not first in PATH"}'; exit 1;; esac
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Ich baue das Panel."}]}}'
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"'"$PWD"'/prs.json"}}]}}'
 echo '{"title":"PRs","command":"echo BADGE=1"}' > prs.json
-echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"omamac check prs.json"}}]}}'
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"omacove check prs.json"}}]}}'
 echo '{"type":"result","is_error":false,"result":"done","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"curl example.com"}}]}'
 `), 0o755)
 	var steps []string
@@ -490,7 +503,7 @@ echo '{"type":"result","is_error":false,"result":"done","permission_denials":[{"
 		t.Fatal(err)
 	}
 	all := strings.Join(steps, " | ")
-	for _, want := range []string{"Schreibt prs.json", "Führt aus: omamac check prs.json", "Nicht erlaubt: Führt aus: curl example.com"} {
+	for _, want := range []string{"Schreibt prs.json", "Führt aus: omacove check prs.json", "Nicht erlaubt: Führt aus: curl example.com"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("steps lack %q: %s", want, all)
 		}

@@ -1,7 +1,7 @@
 {
   "name": "OmaCove",
-  "slug": "omamac",
-  "identifier": "de.diver80.omamac",
+  "slug": "omacove",
+  "identifier": "de.diver80.omacove",
   "version": "2.0.0",
   "copyright": "© 2026 Frank Hess",
   "main": "./cmd/omacove",
@@ -9,8 +9,7 @@
   "fileAssociations": [
     {
       "ext": [
-        "omacove",
-        "omamac"
+        "omacove"
       ],
       "name": "OmaCove-Panels",
       "mimeType": "application/x-omacove-panels",
@@ -35,7 +34,7 @@
     "depends": [
       "libayatana-appindicator3-1"
     ],
-    "command": "omamac"
+    "command": "omacove"
   },
   "android": {
     "minSdk": 26,

@@ -18,8 +18,7 @@ import (
 
 const (
 	ShareFileExt    = "omacove"
-	legacyShareExt  = "omamac" // the files of OmaCove while it was called OmaMac
-	shareFormatName = "omamac-panels"
+	shareFormatName = "omacove-panels"
 	shareFormatVer  = 1
 )
 

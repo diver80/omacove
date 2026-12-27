@@ -13,4 +13,4 @@ with the Keychain swapped for memory. Read the result with
 
 Red means no merge, whoever asks. A test that fails now and then is a bug of its own: write it down as an issue. Never skip, delete or
 loosen a test to get green; a test that only holds on one OS is guarded by `goos`/build tags in the test. A CI skip is allowed
-only when it names an open issue next to it (as `check.yml` does for #10) and goes away in the PR that closes that issue.
+only when it names an open issue next to it and goes away in the PR that closes that issue.

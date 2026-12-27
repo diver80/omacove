@@ -61,14 +61,14 @@ func TestWaybarConfigOmarchy(t *testing.T) {
 		t.Fatal(err)
 	}
 	orig := string(raw)
-	const inc = "/home/me/.config/waybar/omamac.jsonc"
+	const inc = "/home/me/.config/waybar/omacove.jsonc"
 	got, err := addToWaybarConfig(orig, inc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	v := jsoncToJSON(t, got)
 	right := v["modules-right"].([]any)
-	if len(right) != barSlots+1+6 || right[0] != "custom/omamac-1" || right[barSlots] != "custom/omamac" || right[barSlots+1] != "group/tray-expander" {
+	if len(right) != barSlots+1+6 || right[0] != "custom/omacove-1" || right[barSlots] != "custom/omacove" || right[barSlots+1] != "group/tray-expander" {
 		t.Fatalf("modules-right: %v", right)
 	}
 	if incs := v["include"].([]any); len(incs) != 1 || incs[0] != inc {
@@ -83,7 +83,7 @@ func TestWaybarConfigOmarchy(t *testing.T) {
 }
 
 func TestWaybarConfigVariants(t *testing.T) {
-	const inc = "/x/omamac.jsonc"
+	const inc = "/x/omacove.jsonc"
 	cases := []struct{ name, in string }{
 		{"include array", `{"include": ["/a.jsonc"], "modules-right": ["clock"]}`},
 		{"include string", `{"include": "/a.jsonc", "modules-right": ["clock"]}`},
@@ -95,7 +95,7 @@ func TestWaybarConfigVariants(t *testing.T) {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		v := jsoncToJSON(t, got)
-		if r := v["modules-right"].([]any); r[0] != "custom/omamac-1" || r[len(r)-1] != "clock" {
+		if r := v["modules-right"].([]any); r[0] != "custom/omacove-1" || r[len(r)-1] != "clock" {
 			t.Fatalf("%s: modules-right %v", tc.name, r)
 		}
 		incs, _ := v["include"].([]any)
@@ -123,36 +123,36 @@ func TestWaybarInstallUninstall(t *testing.T) {
 	css := filepath.Join(dir, "style.css")
 	_ = os.WriteFile(css, []byte("* { color: red; }\n"), 0o644)
 
-	if changed, err := installWaybar(cfg, "/home/me/.local/bin/omamac", io.Discard); err != nil || !changed {
+	if changed, err := installWaybar(cfg, "/home/me/.local/bin/omacove", io.Discard); err != nil || !changed {
 		t.Fatal(changed, err)
 	}
 	mods := jsoncToJSON(t, mustRead(t, filepath.Join(dir, waybarModulesFile)))
 	if len(mods) != barSlots+1 {
 		t.Fatalf("%d modules", len(mods))
 	}
-	m1 := mods["custom/omamac-1"].(map[string]any)
-	if m1["exec"] != "'/home/me/.local/bin/omamac' waybar 1" || m1["on-click"] != "'/home/me/.local/bin/omamac' open 1" || m1["return-type"] != "json" {
+	m1 := mods["custom/omacove-1"].(map[string]any)
+	if m1["exec"] != "'/home/me/.local/bin/omacove' waybar 1" || m1["on-click"] != "'/home/me/.local/bin/omacove' open 1" || m1["return-type"] != "json" {
 		t.Fatalf("module 1: %v", m1)
 	}
-	if mods["custom/omamac"].(map[string]any)["exec"] != "'/home/me/.local/bin/omamac' waybar 0" {
-		t.Fatalf("OmaCove's module: %v", mods["custom/omamac"])
+	if mods["custom/omacove"].(map[string]any)["exec"] != "'/home/me/.local/bin/omacove' waybar 0" {
+		t.Fatalf("OmaCove's module: %v", mods["custom/omacove"])
 	}
-	if !strings.Contains(mustRead(t, css), "#custom-omamac-1") {
+	if !strings.Contains(mustRead(t, css), "#custom-omacove-1") {
 		t.Fatal("no styles")
 	}
-	backups, _ := filepath.Glob(cfg + ".omamac-backup-*")
+	backups, _ := filepath.Glob(cfg + ".omacove-backup-*")
 	if len(backups) != 1 {
 		t.Fatalf("backups: %v", backups)
 	}
 	// Again: nothing to change, so Waybar does not restart at every start.
-	if changed, err := installWaybar(cfg, "/home/me/.local/bin/omamac", io.Discard); err != nil || changed {
+	if changed, err := installWaybar(cfg, "/home/me/.local/bin/omacove", io.Discard); err != nil || changed {
 		t.Fatal("a second install changed something", err)
 	}
 	// Another path of the program (an update, another build): only the modules change.
-	if changed, _ := installWaybar(cfg, "/opt/omamac", io.Discard); !changed || !strings.Contains(mustRead(t, filepath.Join(dir, waybarModulesFile)), "'/opt/omamac' waybar 1") {
+	if changed, _ := installWaybar(cfg, "/opt/omacove", io.Discard); !changed || !strings.Contains(mustRead(t, filepath.Join(dir, waybarModulesFile)), "'/opt/omacove' waybar 1") {
 		t.Fatal("the new path is not in the modules")
 	}
-	if strings.Count(mustRead(t, cfg), "custom/omamac-1") != 1 || strings.Count(mustRead(t, css), waybarCSSStart) != 1 {
+	if strings.Count(mustRead(t, cfg), "custom/omacove-1") != 1 || strings.Count(mustRead(t, css), waybarCSSStart) != 1 {
 		t.Fatal("a second install added again")
 	}
 
@@ -183,7 +183,7 @@ func TestWaybarTarget(t *testing.T) {
 	if again, _ := waybarTarget(nil, []string{userDir}, []string{sysDir}, io.Discard); again != cfg {
 		t.Fatal("the user's copy should be taken now:", again)
 	}
-	if _, err := installWaybar(cfg, "omamac", io.Discard); err != nil {
+	if _, err := installWaybar(cfg, "omacove", io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := uninstallWaybar(cfg, filepath.Join(sysDir, "config.jsonc"), io.Discard); err != nil {

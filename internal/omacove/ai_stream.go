@@ -56,9 +56,9 @@ func progressOutput(ctx context.Context, text string) {
 const MaxAIImages = 5
 
 const (
-	maxImageSide  = 1568            // larger images cost tokens without helping the model
-	maxImageBytes = 3_500_000       // stays under the providers' per-image limits once base64-encoded
-	imageDirName  = "omamac-images" // in os.TempDir(): pasted and converted images
+	maxImageSide  = 1568             // larger images cost tokens without helping the model
+	maxImageBytes = 3_500_000        // stays under the providers' per-image limits once base64-encoded
+	imageDirName  = "omacove-images" // in os.TempDir(): pasted and converted images
 )
 
 // AIImage is an image attached to a prompt, ready to send.

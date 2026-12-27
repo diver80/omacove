@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 )
 
@@ -107,51 +106,6 @@ func DefaultConfigDir() string {
 	return filepath.Join(home, ".config", "omacove")
 }
 
-// legacyConfigDir is where OmaCove kept its files while it was called OmaMac.
-func legacyConfigDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return ""
-	}
-	return filepath.Join(home, ".config", "omamac")
-}
-
-// MigrateConfigDir moves ~/.config/omamac (OmaCove's folder while it was called
-// OmaMac) to ~/.config/omacove, once, and leaves a link at the old place: scripts,
-// agents and widgets naming the old folder keep working.
-func MigrateConfigDir() {
-	oldDir, newDir := legacyConfigDir(), DefaultConfigDir()
-	if oldDir == "" {
-		return
-	}
-	if _, err := os.Lstat(newDir); err == nil {
-		return // already there
-	}
-	fi, err := os.Lstat(oldDir)
-	if err != nil || !fi.IsDir() {
-		return
-	}
-	if err := os.Rename(oldDir, newDir); err != nil {
-		return
-	}
-	_ = os.Symlink(newDir, oldDir)
-}
-
-// fromLegacyDir is path in ~/.config/omacove when it named the old folder.
-func fromLegacyDir(path string) string {
-	oldDir := legacyConfigDir()
-	if oldDir == "" || path == "" {
-		return path
-	}
-	if path == oldDir {
-		return DefaultConfigDir()
-	}
-	if rest, ok := strings.CutPrefix(path, oldDir+string(filepath.Separator)); ok {
-		return filepath.Join(DefaultConfigDir(), rest)
-	}
-	return path
-}
-
 // DefaultConfigPath returns ~/.config/omacove/config.json.
 func DefaultConfigPath() string {
 	return filepath.Join(DefaultConfigDir(), "config.json")
@@ -222,7 +176,6 @@ func LoadConfig(path string) (*Config, error) {
 	if err := json.Unmarshal(data, cfg); err != nil {
 		return cfg, err
 	}
-	cfg.PanelsDir = fromLegacyDir(cfg.PanelsDir) // the folder moved with the rename to OmaCove
 	cfg.Normalize()
 	return cfg, nil
 }
@@ -299,13 +252,9 @@ func SaveConfig(path string, cfg *Config) error {
 	return os.WriteFile(path, data, 0o600)
 }
 
-// envVar is the environment variable OMACOVE_<name>, or OMAMAC_<name>, its name
-// from before the rename.
+// envVar is the environment variable OMACOVE_<name>.
 func envVar(name string) string {
-	if v := os.Getenv("OMACOVE_" + name); v != "" {
-		return v
-	}
-	return os.Getenv("OMAMAC_" + name)
+	return os.Getenv("OMACOVE_" + name)
 }
 
 // trustMu guards Config.TrustWidgetFolder: the settings switch writes it while the widget

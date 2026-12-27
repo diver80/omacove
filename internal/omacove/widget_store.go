@@ -12,16 +12,15 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 )
 
 // The widgets folder holds one <id>.jsx per widget: the code, which agents and editors
 // change. What OmaCove keeps about a widget (where it shows, its tile, its AI history)
-// lives in .omamac/<id>.json, beside the built-in modules' settings. Panels of the
+// lives in .omacove/<id>.json, beside the built-in modules' settings. Panels of the
 // format before (<id>.json with metrics, rows or HTML) are converted to widgets as
-// OmaCove starts; the originals go to .omamac/migrated/.
+// OmaCove starts; the originals go to .omacove/migrated/.
 
-const stateDirName = ".omamac"
+const stateDirName = ".omacove"
 
 func stateDir(dir string) string { return filepath.Join(dir, stateDirName) }
 
@@ -246,7 +245,7 @@ func newWidgetSpec(id string) *PanelSpec {
 }
 
 // SavePanel writes a widget's code to <id>.jsx (when it changed) and what OmaCove keeps
-// about it, or a module's settings, to .omamac/<id>.json.
+// about it, or a module's settings, to .omacove/<id>.json.
 func SavePanel(dir string, p *PanelSpec) error {
 	p.Normalize()
 	if err := os.MkdirAll(stateDir(dir), 0o755); err != nil {
@@ -256,7 +255,7 @@ func SavePanel(dir string, p *PanelSpec) error {
 		path := filepath.Join(dir, p.ID+WidgetExt)
 		cur, err := os.ReadFile(path)
 		if err != nil || !bytes.Equal(cur, []byte(p.Source)) {
-			if err := os.WriteFile(path, []byte(p.Source), 0o644); err != nil {
+			if err := writeFileAtomicMode(path, []byte(p.Source), 0o644); err != nil {
 				return err
 			}
 			noteOwnWrite(path, []byte(p.Source)) // the folder watch then knows this change is OmaCove's own
@@ -282,7 +281,7 @@ func SavePanel(dir string, p *PanelSpec) error {
 	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, data) {
 		return nil
 	}
-	return os.WriteFile(path, data, 0o644)
+	return writeFileAtomicMode(path, data, 0o644)
 }
 
 // DeletePanel removes a widget's file and what OmaCove kept about it.
@@ -383,7 +382,7 @@ func legacyPanelToJSX(p *PanelSpec) string {
 		refresh = 30
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "// %s – converted by OmaCove %s from the panel %s.json (the original is in .omamac/migrated/).\n",
+	fmt.Fprintf(&b, "// %s – converted by OmaCove %s from the panel %s.json (the original is in .omacove/migrated/).\n",
 		p.Title, appVersion(), p.ID)
 	b.WriteString("// It shows what the command prints: a JSON object with badge_text, status, metrics, rows\n")
 	b.WriteString("// (or KEY=VALUE lines), drawn by OmaCove's Panel component. Change it freely.\n")
@@ -426,4 +425,30 @@ func migratedFingerprint(id string) (old, new string, ok bool) {
 	return f[0], f[1], ok
 }
 
-var _ = time.Now
+// writeFileAtomicMode replaces path with data through a temporary file in the same folder
+// (a hidden name the folder watch ignores) and a rename: a crash or a full disk in the
+// middle leaves the old file whole, never half a widget.
+func writeFileAtomicMode(path string, data []byte, perm os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, perm)
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
+}

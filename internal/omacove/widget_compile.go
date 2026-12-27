@@ -37,7 +37,6 @@ const widgetGlobalName = "__w"
 var moduleGlobals = map[string]string{
 	"uebersicht":       "globalThis.__ubFor(globalThis.__currentWidget)",
 	"omacove":          "globalThis.__ubFor(globalThis.__currentWidget)",
-	"omamac":           "globalThis.__ubFor(globalThis.__currentWidget)", // its name before the rename
 	"react":            "globalThis.React",
 	"react-dom":        "globalThis.React",
 	"react-dom/client": "globalThis.React",
@@ -47,13 +46,13 @@ var moduleGlobals = map[string]string{
 }
 
 var runtimeModules = api.Plugin{
-	Name: "omamac-runtime",
+	Name: "omacove-runtime",
 	Setup: func(b api.PluginBuild) {
-		b.OnResolve(api.OnResolveOptions{Filter: `^(uebersicht|omacove|omamac|react|react-dom|react-dom/client|preact|preact/compat|preact/hooks)$`},
+		b.OnResolve(api.OnResolveOptions{Filter: `^(uebersicht|omacove|react|react-dom|react-dom/client|preact|preact/compat|preact/hooks)$`},
 			func(args api.OnResolveArgs) (api.OnResolveResult, error) {
-				return api.OnResolveResult{Path: args.Path, Namespace: "omamac-rt"}, nil
+				return api.OnResolveResult{Path: args.Path, Namespace: "omacove-rt"}, nil
 			})
-		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: "omamac-rt"},
+		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: "omacove-rt"},
 			func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 				src := "module.exports = " + moduleGlobals[args.Path] + ";"
 				return api.OnLoadResult{Contents: &src, Loader: api.LoaderJS}, nil
@@ -149,14 +148,14 @@ var dataImportExts = map[string]bool{".json": true, ".css": true, ".txt": true, 
 // importGuard keeps a widget's code in its own file, so that the approval of that file
 // (its fingerprint) covers everything that runs: besides OmaCove's runtime modules a widget
 // imports only data files (JSON, CSS, text, SVG) from its folder – no other script, nothing
-// from node_modules, nothing outside the folder or hidden (the vault's file, .omamac).
+// from node_modules, nothing outside the folder or hidden (the vault's file, .omacove).
 func importGuard(dir string) api.Plugin {
 	root, _ := filepath.Abs(dir)
 	if real, err := filepath.EvalSymlinks(root); err == nil {
 		root = real
 	}
 	return api.Plugin{
-		Name: "omamac-import-guard",
+		Name: "omacove-import-guard",
 		Setup: func(b api.PluginBuild) {
 			b.OnResolve(api.OnResolveOptions{Filter: `.*`},
 				func(args api.OnResolveArgs) (api.OnResolveResult, error) {
