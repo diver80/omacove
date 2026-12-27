@@ -104,7 +104,12 @@ The OWL side is one fixed template ([`sys-pulse.owl`](examples/sys-pulse.owl) is
   the user allows them.
 - **Nothing imported runs unseen.** An import only writes a file. OmaCove treats it like any new widget: no
   command, `run()` or vault until the user allows exactly that file in the review box (`docs/SECURITY.md`). The
-  import prints the command, the buttons' commands and the vault names, so they can be read first.
+  import prints the generated code that comes from the OWL file (meta, command, interval) exactly as written,
+  plus the command, the buttons' commands and the vault names, so they can be read first.
+- **Texts stay data.** Imported texts reach the JSX only as escaped string literals, never in a comment or as
+  code. Texts, button commands and urls must be one line without control characters, line separators
+  (U+2028, U+2029, U+0085) or bidi controls; the command may hold newlines and tabs only. Anything else is
+  refused, on export and on import. Export stops if the vault can't be loaded for the vault-value check.
 - **No runtime-built commands.** Commands are fixed text on both sides; links from the JSON open only if they
   are `https://`.
 

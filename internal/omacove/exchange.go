@@ -1,8 +1,6 @@
 package omacove
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -10,6 +8,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // Exchange with omalauncher (docs/EXCHANGE.md): a "data widget" is a widget whose command prints
@@ -402,8 +403,8 @@ func (w *exchangeWidget) check() error {
 	if strings.Contains(w.Command, `"""`) {
 		return errors.New(`the command contains """, which ends OWL's multi-line string`)
 	}
-	if strings.ContainsRune(w.Command, 0) {
-		return errors.New("the command contains a NUL byte")
+	if err := exchangeText(w.Command, "the command", true); err != nil {
+		return err
 	}
 	if w.Refresh < 1 || w.Refresh > 24*3600 {
 		return errors.New("the refresh interval must be between 1 second and 1 day")
@@ -443,8 +444,8 @@ func (w *exchangeWidget) check() error {
 		if a.URL != "" && a.Terminal {
 			return fmt.Errorf("%s (%s): terminal goes with a command, not a url", what, a.ID)
 		}
-		if strings.Contains(a.Command, `"""`) || strings.ContainsAny(a.Command, "\n\x00") {
-			return fmt.Errorf("%s (%s): the command must be one line without \"\"\"", what, a.ID)
+		if strings.Contains(a.Command, `"""`) || exchangeText(a.Command, "", false) != nil || exchangeText(a.URL, "", false) != nil {
+			return fmt.Errorf("%s (%s): the command must be one line without \"\"\" or control characters", what, a.ID)
 		}
 	}
 	for lang, set := range w.Strings {
@@ -500,12 +501,54 @@ func normalizeCommand(s string) string {
 
 // ---- exchangeWidget → OWL ----
 
+// hiddenRune is a character that ends a line somewhere (CR, LF, VT, FF, NEL, U+2028, U+2029 –
+// the last two end a // comment in JavaScript), is otherwise a control character, or reorders
+// or hides text in an editor (bidi controls, BOM). None of them belongs in an exchanged text: a
+// reviewer wouldn't see what it does.
+func hiddenRune(r rune) bool {
+	switch {
+	case unicode.IsControl(r): // C0, DEL, C1 (with U+0085 NEL)
+		return true
+	case r == '\u2028' || r == '\u2029': // line and paragraph separator
+		return true
+	case r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069', r == '\u200e', r == '\u200f', r == '\u061c':
+		return true // bidi controls
+	case r == '\ufeff' || r == utf8.RuneError:
+		return true
+	}
+	return false
+}
+
+// exchangeText refuses hidden characters (hiddenRune) in s; multiLine allows \n and \t (the
+// command). An empty what gives a short error for the caller to wrap.
+func exchangeText(s, what string, multiLine bool) error {
+	if !utf8.ValidString(s) {
+		return fmt.Errorf("%s: not valid UTF-8", what)
+	}
+	for _, r := range s {
+		if multiLine && (r == '\n' || r == '\t') {
+			continue
+		}
+		if hiddenRune(r) {
+			if what == "" {
+				return errors.New("hidden character")
+			}
+			if multiLine {
+				return fmt.Errorf("%s contains the control or line-separator character U+%04X (only newlines and tabs may be in it)", what, r)
+			}
+			return fmt.Errorf("%s: texts must be one line without control or line-separator characters (U+%04X)", what, r)
+		}
+	}
+	return nil
+}
+
 // owlText quotes a one-line text for OWL: "…" when nothing in it is special there, else '…'
 // (taken as written).
 func owlText(s string) (string, error) {
+	if err := exchangeText(s, fmt.Sprintf("%+q", s), false); err != nil {
+		return "", err
+	}
 	switch {
-	case strings.ContainsAny(s, "\n\r\x00"):
-		return "", fmt.Errorf("%q: texts must be one line", s)
 	case !strings.ContainsAny(s, "\"$\\"):
 		return `"` + s + `"`, nil
 	case !strings.Contains(s, "'"):
@@ -913,29 +956,71 @@ func parseExchangeOWL(text string) (*exchangeWidget, error) {
 	return w, nil
 }
 
-// jsString writes s as a JavaScript string literal.
+// jsString writes s as a JavaScript (and JSON) string literal: " and \ are escaped, and so is
+// every hidden character (hiddenRune: controls, U+2028/U+2029, bidi controls) as \uXXXX, so the
+// literal is one visible line whatever s holds. Imported texts reach the JSX only this way.
 func jsString(s string) string {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(s)
-	return strings.TrimSpace(b.String())
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case hiddenRune(r) && r <= 0xffff:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		case hiddenRune(r):
+			r1, r2 := utf16.EncodeRune(r)
+			fmt.Fprintf(&b, `\u%04x\u%04x`, r1, r2)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
-// jsTemplate writes s as a template literal (no ${…} substitution happens in it).
+// jsTemplate writes s as a template literal (no ${…} substitution happens in it). Hidden
+// characters other than newline and tab are escaped as \u{…} (check() refuses them anyway).
 func jsTemplate(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, "`", "\\`")
-	s = strings.ReplaceAll(s, "${", "\\${")
-	return "`\n" + s + "\n`"
+	var b strings.Builder
+	b.WriteString("`\n")
+	rs := []rune(s)
+	for i, r := range rs {
+		switch {
+		case r == '\\' || r == '`':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '$' && i+1 < len(rs) && rs[i+1] == '{':
+			b.WriteString(`\$`)
+		case r != '\n' && r != '\t' && hiddenRune(r):
+			fmt.Fprintf(&b, `\u{%x}`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteString("\n`")
+	return b.String()
 }
 
 // renderExchangeJSX writes a data widget for w: its meta, command and interval, and a render
 // of the exchange JSON.
 func renderExchangeJSX(w *exchangeWidget) string {
+	return renderExchangeJSXHead(w) + jsxExchangeBody
+}
+
+// renderExchangeJSXHead is the part of the imported widget that comes from the OWL file (the
+// rest, jsxExchangeBody, is fixed). Every imported value is in it only as a jsString or
+// jsTemplate literal – never in a comment or as code; the comment names only the id, which
+// exchangeIDRe limits to letters, digits, - and _.
+func renderExchangeJSXHead(w *exchangeWidget) string {
 	var b strings.Builder
 	title := w.Title
-	b.WriteString("// " + title + ": imported from " + w.ID + ".owl by `omacove import --owl` (" + exchangeVersion + ", docs/EXCHANGE.md).\n")
+	b.WriteString("// " + w.ID + ": imported from " + w.ID + ".owl by `omacove import --owl` (" + exchangeVersion + ", docs/EXCHANGE.md).\n")
 	b.WriteString("// The command prints the exchange JSON; render() draws it. OmaCove runs it only after you allow it.\n")
 	b.WriteString("import { css, run } from \"uebersicht\"\nimport { open, refresh } from \"omacove\"\n\n")
 	b.WriteString("export const meta = {\n")
@@ -992,7 +1077,6 @@ func renderExchangeJSX(w *exchangeWidget) string {
 	b.WriteString("}\n\n")
 	b.WriteString("export const command = " + jsTemplate(w.Command) + "\n")
 	fmt.Fprintf(&b, "export const refreshFrequency = %d\n", w.Refresh*1000)
-	b.WriteString(jsxExchangeBody)
 	return b.String()
 }
 

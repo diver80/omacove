@@ -75,9 +75,13 @@ func cliExport(configPath string, args []string, stdout, stderr io.Writer) int {
 	}
 	// Vault values never leave: the export reads only names, and a value written into the
 	// widget itself is refused.
-	if a, err := newApp(configPath, true); err == nil {
-		setLogSecrets(a.PanelEnv())
+	// Without the vault that check can't happen, so the export stops (fail closed).
+	a, err := newApp(configPath, true)
+	if err != nil {
+		fmt.Fprintln(stderr, "FAILED: can't load OmaCove's settings and vault to make sure no vault value is exported:", err)
+		return 1
 	}
+	setLogSecrets(a.PanelEnv())
 	if maskSecrets(owl) != owl {
 		fmt.Fprintln(stderr, "FAILED: the widget contains a vault value; use its variable ($NAME) and list the name in meta.vault")
 		return 1
@@ -130,11 +134,20 @@ func cliImport(configPath string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "FAILED: %s: a widget is a %s file\n", out, WidgetExt)
 		return 1
 	}
+	// The part of the file that comes from the OWL file, exactly as written (hidden characters
+	// are refused on import, so what shows here is what is there); the rest is OmaCove's fixed
+	// render of the exchange JSON.
+	head := renderExchangeJSXHead(w)
+	if !strings.HasPrefix(jsx, head) {
+		fmt.Fprintln(stderr, "FAILED: internal error: the written file doesn't start with the shown code")
+		return 1
+	}
 	if err := writeNew(out, jsx); err != nil {
 		fmt.Fprintln(stderr, "FAILED:", err)
 		return 1
 	}
 	fmt.Fprintf(stdout, "Imported %s as %s – NOT allowed yet: OmaCove shows it for approval before anything runs.\n", file, out)
+	fmt.Fprintf(stdout, "Code written from the OWL file (then %d lines of OmaCove's fixed render):\n%s", strings.Count(jsx[len(head):], "\n"), indentLines(head, "  | "))
 	fmt.Fprintf(stdout, "Command (every %s):\n%s\n", owlDuration(w.Refresh), indentLines(w.Command, "  "))
 	for _, a := range w.Actions {
 		if a.URL != "" {
