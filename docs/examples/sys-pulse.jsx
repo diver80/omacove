@@ -1,10 +1,20 @@
 // System Pulse: load, disk and uptime, refreshed every 15 seconds.
-// The JSX twin of sys-pulse.owl (omalauncher). Both run the same command and read the same JSON
-// (badge_text, status, metrics, rows), which is what a future OmaCove → OWL bridge would carry over.
+// A data widget (docs/EXCHANGE.md): its command prints the omacove-data/1 JSON (status, badge, metrics,
+// rows), and `omacove export --owl sys-pulse.jsx` turns it into sys-pulse.owl for omalauncher.
 import { css, run } from "uebersicht"
 import { refresh } from "omacove"
 
-export const meta = { title: "System Pulse", icon: "⚡", subtitle: "Load, disk and uptime", size: "medium" }
+export const meta = {
+  title: "System Pulse",
+  icon: "⚡",
+  subtitle: "Load, disk and uptime",
+  size: "medium",
+  vault: [],
+  data: "omacove-data/1",
+  strings: { de: { subtitle: "Last, Speicher und Laufzeit", refresh: "Neu laden" } },
+  // the exported widget's buttons (OmaCove draws what render() below draws)
+  actions: [{ id: "monitor", label: "Monitor", command: "top", terminal: true }],
+}
 
 // macOS and Linux; on Android, OWL's cmd() runs the Linux branch in omalauncher's Arch proot.
 export const command = `
@@ -19,7 +29,7 @@ lp=$(awk -v l="$l1" -v n="$n" 'BEGIN { p = l / n * 100; if (p > 100) p = 100; pr
 dp=$(df -P "$vol" | awk 'NR == 2 { gsub("%", "", $5); print $5 }')
 up=$(awk -v s="$s" 'BEGIN { d = int(s / 86400); h = int(s % 86400 / 3600); m = int(s % 3600 / 60); if (d > 0) printf "%dd %dh", d, h; else printf "%dh %dm", h, m }')
 st=ok; [ "$dp" -gt 80 ] && st=warn; [ "$dp" -gt 90 ] && st=crit
-printf '{"badge_text":"Load %s · %s%%","status":"%s","metrics":[{"label":"Load Avg (1m)","value":"%s","unit":"cores","status":"ok","progress":%s},{"label":"Root Disk Used","value":"%s%%","unit":"SSD","status":"%s","progress":%s}],"rows":[{"left":"System Uptime","right":"%s","badge":"ACTIVE","status":"ok"},{"left":"Architecture","right":"%s","badge":"NATIVE","status":"info"}]}' "$l1" "$dp" "$st" "$l1" "$lp" "$dp" "$st" "$dp" "$up" "$(uname -m)"
+printf '{"status":"%s","badge":"Load %s · %s%%","metrics":[{"label":"Load Avg (1m)","value":"%s","unit":"cores","status":"ok","progress":%s},{"label":"Root Disk Used","value":"%s%%","unit":"SSD","status":"%s","progress":%s}],"rows":[{"title":"System Uptime","detail":"%s","status":"ok"},{"title":"Architecture","detail":"%s","status":"info"}]}' "$st" "$l1" "$dp" "$l1" "$lp" "$dp" "$st" "$dp" "$up" "$(uname -m)"
 `
 export const refreshFrequency = 15000
 
@@ -27,7 +37,7 @@ const parse = (output) => { try { return JSON.parse(output) } catch (e) { return
 const tone = (s) => ({ crit: "var(--red)", warn: "var(--yellow)", info: "var(--blue)" })[s] || "var(--green)"
 
 // Only on the desktop side: the menu bar text and the status dot in the sidebar.
-export const menubar = ({ output }) => `⚡ ${parse(output)?.badge_text ?? "…"}`
+export const menubar = ({ output }) => `⚡ ${parse(output)?.badge ?? "…"}`
 export const status = ({ output }) => parse(output)?.status ?? "info"
 
 export const className = css`
@@ -48,8 +58,7 @@ export const className = css`
   .bar { height: 4px; border-radius: 2px; background: var(--border); }
   .bar > div { height: 100%; border-radius: 2px; }
   .row { display: flex; gap: 8px; font-size: 12px; }
-  .row span:first-child { flex: 1; }
-  .badge { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; color: var(--bg); }
+  .row span:nth-child(2) { flex: 1; }
   button { margin: 10px 8px 0 0; }
 `
 
@@ -60,7 +69,7 @@ export const render = ({ output }) => {
       <header>
         <span>⚡</span>
         <div><h3>System Pulse</h3><small>Load, disk and uptime</small></div>
-        <small style={{ color: tone(p.status) }}>{p.badge_text ?? "…"}</small>
+        <small style={{ color: tone(p.status) }}>{p.badge ?? "…"}</small>
       </header>
       <div className="grid">
         {p.metrics.map((m) => (
@@ -72,9 +81,8 @@ export const render = ({ output }) => {
         ))}
       </div>
       {p.rows.map((r) => (
-        <div className="row" key={r.left}>
-          <span>{r.left}</span><small>{r.right}</small>
-          <span className="badge" style={{ background: tone(r.status) }}>{r.badge}</span>
+        <div className="row" key={r.title}>
+          <span style={{ color: tone(r.status) }}>●</span><span>{r.title}</span><small>{r.detail}</small>
         </div>
       ))}
       <button onClick={() => run("open -a 'Activity Monitor' || xdg-terminal-exec top")}>Monitor</button>

@@ -29,6 +29,11 @@ sidebar, dashboard tile, popover). The UI is German and English (see Language).
 - 1.x names keep working: `omamac` command, `.omamac` share files, `~/.config/omamac` (moved, link left), the Keychain service
   `de.diver80.omamac`. Don't rename these without a migration.
 
+- **Data widgets / omalauncher (`exchange.go`, `docs/EXCHANGE.md`):** `meta.data: "omacove-data/1"` opts a widget into
+  `omacove export --owl` (one generic OWL template) and `import --owl` (only files that are exactly that template). Both read
+  the source text, never run it; import only writes a new, unapproved file; vault names only. Keep the contract, the schema
+  (`docs/exchange.schema.json`) and the golden `docs/examples/sys-pulse.owl` in step (`TestExchange*`).
+
 ## Security
 The rules below are what every change must hold. Where the code on this branch does not hold one yet, list it under "Known gaps"
 (with its issue); never add a new one.

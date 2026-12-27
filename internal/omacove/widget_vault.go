@@ -5,8 +5,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf16"
 )
 
 // A widget's vault grant is read from its source text, never by running it: the review box
@@ -54,6 +57,7 @@ func staticVault(src string) vaultDecl {
 type jsTok struct {
 	kind byte // 'i' identifier, 's' plain string, 't' template with ${…}, 'p' punctuation, 'n' other
 	text string
+	pos  int // the rune offset where the token starts in the source
 }
 
 // lexJS splits JavaScript into the tokens parseStaticVault needs: comments are skipped,
@@ -77,14 +81,18 @@ func lexJS(src string) []jsTok {
 			}
 			i += 2
 		case c == '"' || c == '\'' || c == '`':
-			q := c
+			q, start := c, i
 			var b strings.Builder
 			kind := byte('s')
 			i++
 			for i < len(r) && r[i] != q {
 				if r[i] == '\\' && i+1 < len(r) {
-					b.WriteRune(r[i+1])
-					i += 2
+					text, next, ok := jsEscape(r, i+1)
+					if !ok {
+						kind = 't' // an escape without an exact meaning here: not a plain literal
+					}
+					b.WriteString(text)
+					i = next
 					continue
 				}
 				if q == '`' && r[i] == '$' && i+1 < len(r) && r[i+1] == '{' {
@@ -97,26 +105,104 @@ func lexJS(src string) []jsTok {
 				i++
 			}
 			i++
-			out = append(out, jsTok{kind: kind, text: b.String()})
+			out = append(out, jsTok{kind: kind, text: b.String(), pos: start})
 		case c == '_' || c == '$' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'):
 			j := i
 			for j < len(r) && (r[j] == '_' || r[j] == '$' || (r[j] >= 'a' && r[j] <= 'z') || (r[j] >= 'A' && r[j] <= 'Z') || (r[j] >= '0' && r[j] <= '9')) {
 				j++
 			}
-			out = append(out, jsTok{kind: 'i', text: string(r[i:j])})
+			out = append(out, jsTok{kind: 'i', text: string(r[i:j]), pos: i})
 			i = j
 		case c == '.' && i+2 < len(r) && r[i+1] == '.' && r[i+2] == '.':
-			out = append(out, jsTok{kind: 'p', text: "..."})
+			out = append(out, jsTok{kind: 'p', text: "...", pos: i})
 			i += 3
 		case strings.ContainsRune("{}[](),:;=?", c):
-			out = append(out, jsTok{kind: 'p', text: string(c)})
+			out = append(out, jsTok{kind: 'p', text: string(c), pos: i})
 			i++
 		default:
-			out = append(out, jsTok{kind: 'n', text: string(c)})
+			out = append(out, jsTok{kind: 'n', text: string(c), pos: i})
 			i++
 		}
 	}
 	return out
+}
+
+// jsEscape decodes the escape sequence after a backslash (r[i] is the character after it) as
+// JavaScript does in a string literal. It returns the text, the index after the sequence, and
+// false for a sequence without an exact meaning here (legacy octal, a malformed \x or \u, a
+// lone surrogate), so that the string isn't taken as a literal.
+func jsEscape(r []rune, i int) (string, int, bool) {
+	hex := func(from, n int) (rune, bool) {
+		if n < 1 || from+n > len(r) {
+			return 0, false
+		}
+		v, err := strconv.ParseUint(string(r[from:from+n]), 16, 32)
+		return rune(v), err == nil
+	}
+	switch e := r[i]; e {
+	case 'n':
+		return "\n", i + 1, true
+	case 't':
+		return "\t", i + 1, true
+	case 'r':
+		return "\r", i + 1, true
+	case 'b':
+		return "\b", i + 1, true
+	case 'v':
+		return "\v", i + 1, true
+	case 'f':
+		return "\f", i + 1, true
+	case '0':
+		if i+1 < len(r) && r[i+1] >= '0' && r[i+1] <= '9' {
+			return "", i + 1, false // legacy octal (\01 …)
+		}
+		return "\x00", i + 1, true
+	case '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		return "", i + 1, false // legacy octal, \8, \9
+	case '\r': // line continuations: backslash + CR, CRLF, LF, U+2028 or U+2029
+		if i+1 < len(r) && r[i+1] == '\n' {
+			return "", i + 2, true
+		}
+		return "", i + 1, true
+	case '\n', '\u2028', '\u2029':
+		return "", i + 1, true
+	case 'x':
+		v, ok := hex(i+1, 2)
+		if !ok {
+			return "", i + 1, false
+		}
+		return string(v), i + 3, true
+	case 'u':
+		var v rune
+		var ok bool
+		next := i + 5
+		if i+1 < len(r) && r[i+1] == '{' {
+			end := i + 2
+			for end < len(r) && end-(i+2) <= 8 && r[end] != '}' {
+				end++
+			}
+			if end >= len(r) || r[end] != '}' {
+				return "", i + 1, false
+			}
+			if v, ok = hex(i+2, end-(i+2)); !ok || v > unicode.MaxRune {
+				return "", i + 1, false
+			}
+			next = end + 1
+		} else if v, ok = hex(i+1, 4); !ok {
+			return "", i + 1, false
+		}
+		if utf16.IsSurrogate(v) {
+			// a pair written as \uD83D\uDE00
+			if v < 0xDC00 && next+6 <= len(r) && r[next] == '\\' && r[next+1] == 'u' {
+				if lo, ok := hex(next+2, 4); ok && lo >= 0xDC00 && lo <= 0xDFFF {
+					return string(utf16.DecodeRune(v, lo)), next + 6, true
+				}
+			}
+			return "", next, false // a lone surrogate has no UTF-8 form
+		}
+		return string(v), next, true
+	}
+	return string(r[i]), i + 1, true // \" \' \\ \` \$ and the rest stand for themselves
 }
 
 // parseStaticVault finds `export const meta = { … vault: [ "A", "B" ] … }` at the top level.
