@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://diver80.github.io/omacove/exchange.schema.json",
+  "title": "omacove-data/1",
+  "description": "What a data widget's command prints (docs/EXCHANGE.md). Every field is optional; unknown fields are allowed.",
+  "type": "object",
+  "$defs": {
+    "status": { "enum": ["ok", "warn", "crit", "info"] },
+    "https": { "type": "string", "pattern": "^https://" }
+  },
+  "properties": {
+    "status": { "$ref": "#/$defs/status" },
+    "badge": { "type": "string" },
+    "metrics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "value"],
+        "properties": {
+          "label": { "type": "string" },
+          "value": { "type": ["string", "number"] },
+          "unit": { "type": "string" },
+          "status": { "$ref": "#/$defs/status" },
+          "progress": { "type": "number", "minimum": 0, "maximum": 100 }
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string" },
+          "detail": { "type": "string" },
+          "status": { "$ref": "#/$defs/status" },
+          "url": { "$ref": "#/$defs/https" }
+        }
+      }
+    },
+    "actions": {
+      "description": "Links only: buttons that run commands are fixed text in the widget's metadata (meta.actions).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "url"],
+        "properties": {
+          "label": { "type": "string" },
+          "url": { "$ref": "#/$defs/https" }
+        }
+      }
+    }
+  }
+}

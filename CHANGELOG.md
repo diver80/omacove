@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Exchange with omalauncher (preview, #5):** `omacove export --owl <id>.jsx` turns a *data widget* – one whose `meta` says `data: "omacove-data/1"` and whose command prints the exchange JSON (status, badge, metrics, rows, links) – into an OWL widget for the Android launcher omalauncher, from one generic template; `omacove import --owl <file>.owl` reads such a file back as a new widget, which OmaCove asks about before it runs. Vault variables travel as names only. See `docs/EXCHANGE.md`; `docs/examples/sys-pulse.jsx` opts in.
+
 ## 2.0.0
 
 - **Security (issue #2): nothing AI-written or changed runs before you allow exactly that code**, also widgets OmaCove's own AI creates or changes, imports and restored steps: no command, no `run()`, no JavaScript, no `fetch()`. The review box shows the full code, the vault variables and the addresses; a widget gets only the vault variables in its `meta.vault` (existing widgets keep the names their code uses), the trusted-folder setting never passes vault values, `omacove check` uses placeholders for files that are not allowed, made-up built-in kinds are ignored, and widgets import only data files. See `docs/SECURITY.md`.
