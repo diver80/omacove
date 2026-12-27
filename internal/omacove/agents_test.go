@@ -226,7 +226,7 @@ func TestAgentScriptQuotesThePrompt(t *testing.T) {
 	prompt := "it's a \"test\" with $HOME and `date` and \\n"
 	script := filepath.Join(tmp, "run.command")
 	_ = os.WriteFile(script, []byte(agentScript(ws, "/opt/omamac bin", fake, []string{"-i", prompt}, "OmaCove · test")), 0o700)
-	if b, err := exec.Command("/bin/zsh", script).CombinedOutput(); err != nil {
+	if b, err := exec.Command(scriptShell(), script).CombinedOutput(); err != nil { // zsh on macOS, else bash/sh like the app
 		t.Fatalf("script: %v %s", err, b)
 	}
 	raw, _ := os.ReadFile(out)
@@ -353,13 +353,26 @@ func TestLauncherSendsSentencesToTheAgent(t *testing.T) {
 }
 
 // Ghostty gets the script through AppleScript, quoted; the others open the .command file.
+// The macOS commands are built on every system; the AppleScript is compiled only on a
+// Mac with Ghostty, whose dictionary osacompile needs.
 func TestTerminalCommand(t *testing.T) {
+	old := goos
+	goos = "darwin"
+	t.Cleanup(func() { goos = old })
 	cmd := terminalCommand("Ghostty", `/tmp/a "b"\c.command`)
 	if cmd.Args[0] != "osascript" || !strings.Contains(cmd.Args[2], `set command of cfg to "/tmp/a \"b\"\\c.command"`) {
 		t.Fatalf("Ghostty: %q", cmd.Args)
 	}
 	if cmd := terminalCommand("Terminal", "/tmp/x.command"); strings.Join(cmd.Args, " ") != "open -a Terminal /tmp/x.command" {
 		t.Fatalf("Terminal: %q", cmd.Args)
+	}
+	if _, err := exec.LookPath("osacompile"); err != nil {
+		t.Log("no osacompile: the AppleScript is not compiled")
+		return
+	}
+	if _, err := os.Stat("/Applications/Ghostty.app"); err != nil {
+		t.Log("no Ghostty: the AppleScript is not compiled")
+		return
 	}
 	if out, err := exec.Command("osacompile", "-o", filepath.Join(t.TempDir(), "x.scpt"), "-e", terminalCommand("Ghostty", "/tmp/x").Args[2]).CombinedOutput(); err != nil {
 		t.Fatalf("the AppleScript does not compile: %v %s", err, out)
