@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -1109,8 +1108,6 @@ func sortedKeys[V any](m map[string]V) []string {
 	sort.Strings(out)
 	return out
 }
-
-var _ = fs.ErrNotExist
 
 // reloadWidgetPages reloads every page that shows a widget: after the theme changed.
 func (a *App) reloadWidgetPages() {
