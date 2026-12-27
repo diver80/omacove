@@ -1,0 +1,90 @@
+widget "sys-pulse" {
+  // omacove-data/1: made by `omacove export --owl` from sys-pulse.jsx (OmaCove), see docs/EXCHANGE.md.
+  // The command prints the exchange JSON (status, badge, metrics, rows, actions); the layout below draws it.
+  // Change the JSX and export again; `omacove import --owl` reads this file back.
+  meta { owl: 16; description: "Load, disk and uptime" }
+  size: 6x4
+  minSize: 3x2
+
+  strings {
+    en { title: "System Pulse"; subtitle: "Load, disk and uptime"; loading: "…"; refresh: "Refresh"; monitor: "Monitor" }
+    de { subtitle: "Last, Speicher und Laufzeit"; refresh: "Neu laden" }
+  }
+
+  source d = cmd("""
+    if [ "$(uname)" = Darwin ]; then
+      read _ l1 _ < <(sysctl -n vm.loadavg); n=$(sysctl -n hw.ncpu)
+      boot=$(sysctl -n kern.boottime | awk -F'[ ,]+' '{print $4}'); s=$(( $(date +%s) - boot ))
+      vol=/System/Volumes/Data; [ -d "$vol" ] || vol=/
+    else
+      read l1 _ < /proc/loadavg; n=$(nproc); s=$(cut -d. -f1 /proc/uptime); vol=/
+    fi
+    lp=$(awk -v l="$l1" -v n="$n" 'BEGIN { p = l / n * 100; if (p > 100) p = 100; printf "%d", p }')
+    dp=$(df -P "$vol" | awk 'NR == 2 { gsub("%", "", $5); print $5 }')
+    up=$(awk -v s="$s" 'BEGIN { d = int(s / 86400); h = int(s % 86400 / 3600); m = int(s % 3600 / 60); if (d > 0) printf "%dd %dh", d, h; else printf "%dh %dm", h, m }')
+    st=ok; [ "$dp" -gt 80 ] && st=warn; [ "$dp" -gt 90 ] && st=crit
+    printf '{"status":"%s","badge":"Load %s · %s%%","metrics":[{"label":"Load Avg (1m)","value":"%s","unit":"cores","status":"ok","progress":%s},{"label":"Root Disk Used","value":"%s%%","unit":"SSD","status":"%s","progress":%s}],"rows":[{"title":"System Uptime","detail":"%s","status":"ok"},{"title":"Architecture","detail":"%s","status":"info"}]}' "$st" "$l1" "$dp" "$l1" "$lp" "$dp" "$st" "$dp" "$up" "$(uname -m)"
+  """) every 15s json
+
+  let glyph = "⚡"
+  let level = d.status ?? "info"
+  let metrics = d.metrics ?? []
+  let rows = d.rows ?? []
+  let links = filter(d.actions ?? [], a => startsWith(a.url ?? "", "https://"))
+
+  Column {
+    gap: 8
+    Row {
+      gap: 8
+      align: center
+      Text { text: glyph; fontSize: 18 }
+      Column {
+        weight: 1
+        gap: 0
+        Text { text: str.title; bold: true; maxLines: 1 }
+        Text { text: str.subtitle; style: small; color: muted; maxLines: 1 }
+      }
+      Text { text: d.badge ?? str.loading; style: small; maxLines: 1; color: level == "crit" ? red : level == "warn" ? yellow : level == "ok" ? green : blue }
+    }
+    Grid {
+      columns: 2
+      gap: 8
+      for m in metrics {
+        Column {
+          gap: 2
+          Text { text: m.label; style: label; color: muted; maxLines: 1 }
+          Row {
+            gap: 4
+            Text { text: m.value; style: title }
+            Text { text: m.unit ?? ""; style: small; color: muted }
+          }
+          if m.progress != null {
+            Progress { value: m.progress; color: m.status == "crit" ? red : m.status == "warn" ? yellow : m.status == "info" ? blue : green }
+          }
+        }
+      }
+    }
+    Column {
+      gap: 4
+      weight: 1
+      for r in rows {
+        Row {
+          gap: 8
+          onTap: { if startsWith(r.url ?? "", "https://") { url(r.url) } }
+          Text { text: "●"; fontSize: 10; color: r.status == "crit" ? red : r.status == "warn" ? yellow : r.status == "ok" ? green : blue }
+          Text { text: r.title; style: small; maxLines: 1; weight: 1 }
+          Text { text: r.detail ?? ""; style: small; color: muted; maxLines: 1 }
+        }
+      }
+    }
+    Row {
+      gap: 8
+      wrap: true
+      Button { text: str.monitor; onTap: terminal('top') }
+      for a in links {
+        Button { text: a.label ?? a.url; onTap: url(a.url) }
+      }
+      Button { text: str.refresh; onTap: refresh() }
+    }
+  }
+}

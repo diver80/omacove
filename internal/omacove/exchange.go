@@ -56,8 +56,18 @@ var (
 // The strings every exported widget has; action ids may not take these names.
 var exchangeBaseKeys = []string{"title", "subtitle", "loading", "refresh"}
 
-// OWL tile sizes (grid cells) for meta.size, both ways.
-var exchangeSizes = map[string]string{"small": "3x2", "wide": "6x2", "tall": "3x4", "medium": "6x4"}
+// OWL tile sizes (grid cells) for meta.size, both ways. Template 2 draws medium at 6x3 (a header,
+// two rows of metrics, a few rows and the buttons fit); template 1 drew it at 6x4.
+var exchangeSizes = map[string]string{"small": "3x2", "wide": "6x2", "tall": "3x4", "medium": "6x3"}
+var exchangeSizesV1 = map[string]string{"small": "3x2", "wide": "6x2", "tall": "3x4", "medium": "6x4"}
+
+// owlTemplate is the version of the OWL layout the exporter writes (the JSON contract stays
+// omacove-data/1). The importer reads this one and template 1 (marked without a number).
+const owlTemplate = 2
+
+// German texts for the base keys when meta.strings.de leaves them out (an action's label, the
+// title and the subtitle stay English: a name reads fine in both).
+var owlGermanDefaults = map[string]string{"loading": "…", "refresh": "Aktualisieren"}
 
 // errNotExchange: the widget didn't opt in.
 var errNotExchange = errors.New("not a data widget: only widgets with data: \"" + exchangeVersion + "\" in meta export to OWL " +
@@ -591,19 +601,72 @@ func (w *exchangeWidget) english() map[string]string {
 	return en
 }
 
+// fallback is the text a language set shows for key when the widget doesn't translate it.
+func (w *exchangeWidget) fallback(lang, key string, en map[string]string) string {
+	if lang == "de" {
+		if v, ok := owlGermanDefaults[key]; ok {
+			return v
+		}
+	}
+	return en[key]
+}
+
+// fullSets is every language set with every key (template 2 writes them whole, so omalauncher
+// never falls back to English with a warning); de is always there.
+func (w *exchangeWidget) fullSets() map[string]map[string]string {
+	en := w.english()
+	out := map[string]map[string]string{"de": {}}
+	for l := range w.Strings {
+		out[l] = map[string]string{}
+	}
+	for l, set := range out {
+		for _, k := range w.keys() {
+			if v, ok := w.Strings[l][k]; ok {
+				set[k] = v
+			} else {
+				set[k] = w.fallback(l, k, en)
+			}
+		}
+	}
+	return out
+}
+
+// trimSets drops what fullSets filled in, so an import gives back the widget's own translations.
+func (w *exchangeWidget) trimSets() {
+	en := w.english()
+	for l, set := range w.Strings {
+		for k, v := range set {
+			if v == w.fallback(l, k, en) {
+				delete(set, k)
+			}
+		}
+		if len(set) == 0 {
+			delete(w.Strings, l)
+		}
+	}
+}
+
 // renderOWL writes the generic OWL template for w (w.check() must have passed).
-func renderOWL(w *exchangeWidget) string {
+func renderOWL(w *exchangeWidget) string { return renderOWLTemplate(w, owlTemplate) }
+
+// renderOWLTemplate writes template version v (1 is only rendered to compare an older file).
+func renderOWLTemplate(w *exchangeWidget, v int) string {
 	var b strings.Builder
-	size := exchangeSizes[w.Size]
+	sizes, sets, head := exchangeSizes, w.fullSets(), owlBodyHead
+	marker := fmt.Sprintf("%s, template %d", exchangeVersion, v)
+	if v == 1 {
+		sizes, sets, marker, head = exchangeSizesV1, w.Strings, exchangeVersion, owlBodyHeadV1
+	}
+	size := sizes[w.Size]
 	if size == "" {
-		size = exchangeSizes["medium"]
+		size = sizes["medium"]
 	}
 	desc := w.Subtitle
 	if desc == "" {
 		desc = w.Title
 	}
 	fmt.Fprintf(&b, "widget %q {\n", w.ID)
-	b.WriteString("  // " + exchangeVersion + ": made by `omacove export --owl` from " + w.ID + WidgetExt + " (OmaCove), see docs/EXCHANGE.md.\n")
+	b.WriteString("  // " + marker + ": made by `omacove export --owl` from " + w.ID + WidgetExt + " (OmaCove), see docs/EXCHANGE.md.\n")
 	b.WriteString("  // The command prints the exchange JSON (status, badge, metrics, rows, actions); the layout below draws it.\n")
 	b.WriteString("  // Change the JSX and export again; `omacove import --owl` reads this file back.\n")
 	if len(w.Vault) > 0 {
@@ -615,14 +678,14 @@ func renderOWL(w *exchangeWidget) string {
 	b.WriteString("  minSize: 3x2\n\n")
 	b.WriteString("  strings {\n")
 	b.WriteString(w.stringsLine("en", w.english()))
-	langs := make([]string, 0, len(w.Strings))
-	for l := range w.Strings {
+	langs := make([]string, 0, len(sets))
+	for l := range sets {
 		langs = append(langs, l)
 	}
 	sort.Strings(langs)
 	for _, l := range langs {
-		if len(w.Strings[l]) > 0 {
-			b.WriteString(w.stringsLine(l, w.Strings[l]))
+		if len(sets[l]) > 0 {
+			b.WriteString(w.stringsLine(l, sets[l]))
 		}
 	}
 	b.WriteString("  }\n\n")
@@ -635,7 +698,7 @@ func renderOWL(w *exchangeWidget) string {
 	}
 	fmt.Fprintf(&b, "  \"\"\") every %s json\n\n", owlDuration(w.Refresh))
 	b.WriteString("  let glyph = " + mustOWLText(w.Icon) + "\n")
-	b.WriteString(owlBodyHead)
+	b.WriteString(head)
 	for _, a := range w.Actions {
 		var call string
 		switch {
@@ -662,8 +725,68 @@ func owlDuration(sec int) string {
 	return strconv.Itoa(sec) + "s"
 }
 
-// The fixed part of the template: it draws any omacove-data/1 JSON.
+// The fixed part of the template: it draws any omacove-data/1 JSON. Status colours are the
+// theme's: ok green, warn yellow, crit red, info (or none) neutral. A warn or crit badge is
+// also filled, so it stands out in themes whose red and yellow are close to green.
 const owlBodyHead = `  let level = d.status ?? "info"
+  let alert = level == "crit" || level == "warn"
+  let tone = level == "crit" ? red : level == "warn" ? yellow : level == "ok" ? green : foreground
+  let metrics = d.metrics ?? []
+  let rows = d.rows ?? []
+  let links = filter(d.actions ?? [], a => startsWith(a.url ?? "", "https://"))
+
+  Column {
+    gap: 8
+    Row {
+      gap: 8
+      align: center
+      Text { text: glyph; fontSize: 18 }
+      Column {
+        weight: 1
+        gap: 0
+        Text { text: str.title; bold: true; maxLines: 1 }
+        Text { text: str.subtitle; style: small; color: muted; maxLines: 1 }
+      }
+      Text { text: d.badge ?? str.loading; style: small; bold: alert; maxLines: 1; color: alert ? background : tone; background: alert ? tone : transparent; radius: 4; padding: [6, 2] }
+    }
+    Grid {
+      columns: 2
+      gap: 8
+      for m in metrics {
+        Column {
+          gap: 2
+          Text { text: m.label; style: label; color: muted; maxLines: 1 }
+          Row {
+            gap: 4
+            Text { text: m.value; style: title; color: m.status == "crit" ? red : m.status == "warn" ? yellow : m.status == "ok" ? green : foreground }
+            Text { text: m.unit ?? ""; style: small; color: muted }
+          }
+          if m.progress != null {
+            Progress { value: m.progress; color: m.status == "crit" ? red : m.status == "warn" ? yellow : m.status == "ok" ? green : dark_foreground }
+          }
+        }
+      }
+    }
+    Column {
+      gap: 4
+      weight: 1
+      for r in rows {
+        Row {
+          gap: 8
+          onTap: { if startsWith(r.url ?? "", "https://") { url(r.url) } }
+          Text { text: "●"; fontSize: 10; color: r.status == "crit" ? red : r.status == "warn" ? yellow : r.status == "ok" ? green : dark_foreground }
+          Text { text: r.title; style: small; maxLines: 1; weight: 1 }
+          Text { text: r.detail ?? ""; style: small; color: muted; maxLines: 1 }
+        }
+      }
+    }
+    Row {
+      gap: 8
+      wrap: true
+`
+
+// owlBodyHeadV1 is template 1's fixed part, kept so files exported before template 2 still import.
+const owlBodyHeadV1 = `  let level = d.status ?? "info"
   let metrics = d.metrics ?? []
   let rows = d.rows ?? []
   let links = filter(d.actions ?? [], a => startsWith(a.url ?? "", "https://"))
@@ -829,17 +952,32 @@ func owlCanonical(text string) string {
 func parseExchangeOWL(text string) (*exchangeWidget, error) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	lines := strings.Split(text, "\n")
-	marked := false
+	marked, version := false, 0
 	for _, l := range lines {
 		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "// "+exchangeVersion) {
+		if rest, ok := strings.CutPrefix(t, "// "+exchangeVersion); ok {
+			if marked {
+				continue
+			}
 			marked = true
+			switch {
+			case strings.HasPrefix(rest, ":"):
+				version = 1
+			case strings.HasPrefix(rest, fmt.Sprintf(", template %d:", owlTemplate)):
+				version = owlTemplate
+			default:
+				return nil, fmt.Errorf("%q: an exchange template this OmaCove doesn't know (it reads templates 1 and %d)", t, owlTemplate)
+			}
 		} else if strings.HasPrefix(t, "// omacove-data/") {
 			return nil, fmt.Errorf("this file uses %s; this OmaCove imports only %s", strings.Fields(t)[1], exchangeVersion)
 		}
 	}
 	if !marked {
 		return nil, errNotExchangeOWL
+	}
+	sizes := exchangeSizes
+	if version == 1 {
+		sizes = exchangeSizesV1
 	}
 	w := &exchangeWidget{Strings: map[string]map[string]string{}, Size: "medium"}
 	var en map[string]string
@@ -884,13 +1022,13 @@ func parseExchangeOWL(text string) (*exchangeWidget, error) {
 			w.Vault = normalizeVarNames(strings.Split(v, ","))
 		} else if m := owlSizeRe.FindStringSubmatch(t); m != nil {
 			w.Size = ""
-			for name, cells := range exchangeSizes {
+			for name, cells := range sizes {
 				if cells == m[1] {
 					w.Size = name
 				}
 			}
 			if w.Size == "" {
-				return nil, fmt.Errorf("size %s: the template's sizes are 3x2, 6x2, 3x4 and 6x4", m[1])
+				return nil, fmt.Errorf("size %s: the template's sizes are 3x2, 6x2, 3x4 and %s", m[1], sizes["medium"])
 			}
 		} else if t == "strings {" {
 			state = "strings"
@@ -939,6 +1077,9 @@ func parseExchangeOWL(text string) (*exchangeWidget, error) {
 			delete(w.Strings, lang)
 		}
 	}
+	if version >= 2 {
+		w.trimSets()
+	}
 	if err := w.check(); err != nil {
 		return nil, err
 	}
@@ -949,7 +1090,7 @@ func parseExchangeOWL(text string) (*exchangeWidget, error) {
 			return nil, fmt.Errorf("strings.en.%s: differs from the template", k)
 		}
 	}
-	if owlCanonical(renderOWL(w)) != owlCanonical(text) {
+	if owlCanonical(renderOWLTemplate(w, version)) != owlCanonical(text) {
 		return nil, errors.New("the file differs from the exchange template (another layout, source, trigger or state): " +
 			"only the template's values (texts, icon, size, command, interval, buttons) may change")
 	}

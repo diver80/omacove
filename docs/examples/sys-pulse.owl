@@ -1,14 +1,14 @@
 widget "sys-pulse" {
-  // omacove-data/1: made by `omacove export --owl` from sys-pulse.jsx (OmaCove), see docs/EXCHANGE.md.
+  // omacove-data/1, template 2: made by `omacove export --owl` from sys-pulse.jsx (OmaCove), see docs/EXCHANGE.md.
   // The command prints the exchange JSON (status, badge, metrics, rows, actions); the layout below draws it.
   // Change the JSX and export again; `omacove import --owl` reads this file back.
   meta { owl: 16; description: "Load, disk and uptime" }
-  size: 6x4
+  size: 6x3
   minSize: 3x2
 
   strings {
     en { title: "System Pulse"; subtitle: "Load, disk and uptime"; loading: "…"; refresh: "Refresh"; monitor: "Monitor" }
-    de { subtitle: "Last, Speicher und Laufzeit"; refresh: "Neu laden" }
+    de { title: "System Pulse"; subtitle: "Last, Speicher und Laufzeit"; loading: "…"; refresh: "Neu laden"; monitor: "Monitor" }
   }
 
   source d = cmd("""
@@ -28,6 +28,8 @@ widget "sys-pulse" {
 
   let glyph = "⚡"
   let level = d.status ?? "info"
+  let alert = level == "crit" || level == "warn"
+  let tone = level == "crit" ? red : level == "warn" ? yellow : level == "ok" ? green : foreground
   let metrics = d.metrics ?? []
   let rows = d.rows ?? []
   let links = filter(d.actions ?? [], a => startsWith(a.url ?? "", "https://"))
@@ -44,7 +46,7 @@ widget "sys-pulse" {
         Text { text: str.title; bold: true; maxLines: 1 }
         Text { text: str.subtitle; style: small; color: muted; maxLines: 1 }
       }
-      Text { text: d.badge ?? str.loading; style: small; maxLines: 1; color: level == "crit" ? red : level == "warn" ? yellow : level == "ok" ? green : blue }
+      Text { text: d.badge ?? str.loading; style: small; bold: alert; maxLines: 1; color: alert ? background : tone; background: alert ? tone : transparent; radius: 4; padding: [6, 2] }
     }
     Grid {
       columns: 2
@@ -55,11 +57,11 @@ widget "sys-pulse" {
           Text { text: m.label; style: label; color: muted; maxLines: 1 }
           Row {
             gap: 4
-            Text { text: m.value; style: title }
+            Text { text: m.value; style: title; color: m.status == "crit" ? red : m.status == "warn" ? yellow : m.status == "ok" ? green : foreground }
             Text { text: m.unit ?? ""; style: small; color: muted }
           }
           if m.progress != null {
-            Progress { value: m.progress; color: m.status == "crit" ? red : m.status == "warn" ? yellow : m.status == "info" ? blue : green }
+            Progress { value: m.progress; color: m.status == "crit" ? red : m.status == "warn" ? yellow : m.status == "ok" ? green : dark_foreground }
           }
         }
       }
@@ -71,7 +73,7 @@ widget "sys-pulse" {
         Row {
           gap: 8
           onTap: { if startsWith(r.url ?? "", "https://") { url(r.url) } }
-          Text { text: "●"; fontSize: 10; color: r.status == "crit" ? red : r.status == "warn" ? yellow : r.status == "ok" ? green : blue }
+          Text { text: "●"; fontSize: 10; color: r.status == "crit" ? red : r.status == "warn" ? yellow : r.status == "ok" ? green : dark_foreground }
           Text { text: r.title; style: small; maxLines: 1; weight: 1 }
           Text { text: r.detail ?? ""; style: small; color: muted; maxLines: 1 }
         }
