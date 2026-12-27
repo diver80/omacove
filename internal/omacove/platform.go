@@ -158,7 +158,7 @@ func homePath(rel ...string) string {
 	return filepath.Join(append([]string{home}, rel...)...)
 }
 
-const launchAgentLabel = "de.diver80.omamac"
+const launchAgentLabel = "de.diver80.omacove"
 
 func launchAgentPath() string {
 	return homePath("Library", "LaunchAgents", launchAgentLabel+".plist")
@@ -226,7 +226,7 @@ func writeLaunchAgentPlist(plistPath, exe string) error {
 }
 
 // refreshLaunchAtLogin points an enabled login item at this app bundle: after a move
-// or the rename of OmaMac.app to OmaCove.app it would open the old one, or none.
+// an update it would open the old bundle, or none.
 func refreshLaunchAtLogin() {
 	if !IsLaunchAtLoginEnabled() {
 		return

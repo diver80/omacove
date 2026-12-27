@@ -16,7 +16,7 @@ import (
 // the new build may read an item: one item means one question, not one per secret.
 
 const (
-	secretsService = "de.diver80.omamac"
+	secretsService = "de.diver80.omacove"
 	secretsKey     = "secrets" // the item: a JSON object "vault:NAME" / "jira:ID" → value
 )
 

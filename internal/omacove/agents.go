@@ -16,7 +16,7 @@ import (
 // mockups; a coding agent (Claude Code, Codex, …) starts in a terminal, in the panels
 // folder, where AGENTS.md tells it how panels work and which variables there are.
 
-const agentBuiltin = "omamac" // the app's own panel AI
+const agentBuiltin = "omacove" // the app's own panel AI
 
 // agentDef is a coding agent the bar can start.
 type agentDef struct {
@@ -268,7 +268,7 @@ func chooseTerminal(configured string) string {
 // binDir, with the omacove command, goes first in its PATH.
 func openInTerminal(ag agentInfo, term, ws, binDir string, args []string) error {
 	script := agentScript(ws, binDir, ag.Path, args, "OmaCove · "+ag.Name)
-	f, err := os.CreateTemp("", "omamac-agent-*.command")
+	f, err := os.CreateTemp("", "omacove-agent-*.command")
 	if err != nil {
 		return err
 	}
@@ -387,13 +387,7 @@ func (a *App) writeAgentWorkspace() error {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		return err
 	}
-	// omacove, and omamac as well, for agents and scripts from before the rename
-	for _, name := range []string{"omacove", "omamac"} {
-		if err := writeIfChanged(filepath.Join(bin, name), []byte(wrapper), 0o755); err != nil {
-			return err
-		}
-	}
-	return nil
+	return writeIfChanged(filepath.Join(bin, "omacove"), []byte(wrapper), 0o755)
 }
 
 func writeIfChanged(path string, data []byte, mode os.FileMode) error {
@@ -412,7 +406,7 @@ func (a *App) agentsMarkdown() string {
 	}
 	return fmt.Sprintf(`# OmaCove widgets
 
-This folder holds the widgets of OmaCove, a macOS desktop and menu bar app. Each `+"`*.jsx`"+` file
+This folder holds the widgets of OmaCove, a desktop and menu bar app for macOS (and Linux). Each `+"`*.jsx`"+` file
 is one widget (Übersicht's format), and the file name is its id. OmaCove watches the folder:
 a file you write shows up in the app right away, and a change reloads it at once. OmaCove %s
 wrote this file and rewrites it when it starts an agent here, so changes to it are lost.
@@ -420,7 +414,7 @@ wrote this file and rewrites it when it starts an agent here, so changes to it a
 ## Rules
 
 - Work only in this folder. Never read files outside it: `+"`../config.json`"+`, the vault and
-  the Jira settings there hold secrets. Leave the `+"`.omamac/`"+` folder alone: it is OmaCove's state.
+  the Jira settings there hold secrets. Leave the `+"`.omacove/`"+` folder alone: it is OmaCove's state.
 - Never put a secret value into a widget. Use the variables below: OmaCove sets them when
   the command runs. Never print their values (no `+"`echo $TOKEN`"+`, no `+"`env`"+`).
 - A new widget shows up on OmaCove's dashboard; a new or changed command does not run

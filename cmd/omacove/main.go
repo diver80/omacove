@@ -24,15 +24,16 @@ func main() {
 		fmt.Fprint(flag.CommandLine.Output(), "\nCommands for agents and scripts: omacove help\n")
 	}
 	flag.Parse()
+	var notices []string
 	if *configPath == omacove.DefaultConfigPath() {
-		omacove.MigrateConfigDir() // ~/.config/omamac, from when OmaCove was OmaMac
+		notices = omacove.MigrateFromOmaMac() // once: the data of 1.x (legacy.go)
 	}
 
 	// Commands for coding agents in the panels folder (AGENTS.md): check, vars, log, help.
 	if *checkFile != "" {
 		os.Exit(omacove.RunCLI(*configPath, []string{"check", *checkFile}, os.Stdout, os.Stderr))
 	}
-	// Linux: `omamac open …` (Waybar's modules, keys) goes to the running app, or starts it.
+	// Linux: `omacove open …` (Waybar's modules, keys) goes to the running app, or starts it.
 	openCmd := runtime.GOOS == "linux" && flag.Arg(0) == "open"
 	if flag.NArg() > 0 && !openCmd {
 		os.Exit(omacove.RunCLI(*configPath, flag.Args(), os.Stdout, os.Stderr))
@@ -58,11 +59,12 @@ func main() {
 	}
 
 	omacove.InitLanguage(appState.Config.Language)
+	appState.ShowNotices(notices)
 
-	// JSX widgets: the omamac:// pages and the bridge they call (before any window).
+	// JSX widgets: the omacove:// pages and the bridge they call (before any window).
 	omacove.InstallWidgetEngine(appState)
 
-	// .omamac files opened from Finder (see fileAssociations in mygo.json) go to the import
+	// .omacove files opened from Finder (see fileAssociations in mygo.json) go to the import
 	mygo.App.OnOpenFile(func(path string) { appState.OpenImportFile(path) })
 	mygo.App.OnSecondInstance(func(args []string, _ string) { appState.HandleOpen(args) })
 
@@ -89,7 +91,7 @@ func main() {
 			Title:    "OmaCove",
 			Width:    1320,
 			Height:   840,
-			StateKey: "omamac-studio-main",
+			StateKey: "omacove-studio-main",
 			Content:  ui.View(omacove.Localized(appState.RenderStudioView)),
 		}
 		if !omacove.IsMobile() {

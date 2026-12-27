@@ -25,7 +25,7 @@ import (
 const agentRunTimeout = 15 * time.Minute
 
 // claudeAgentTools are what Claude Code may do without asking in a background run.
-const claudeAgentTools = "Read,Write,Edit,MultiEdit,Glob,Grep,Bash(omacove check:*),Bash(omacove vars),Bash(omacove log:*),Bash(omacove check:*),Bash(omacove vars),Bash(omacove log:*)"
+const claudeAgentTools = "Read,Write,Edit,MultiEdit,Glob,Grep,Bash(omacove check:*),Bash(omacove vars),Bash(omacove log:*)"
 
 // headlessArgs are the arguments of ag's non-interactive mode; cont continues its last
 // session in this folder. Claude Code reads the prompt (and images) from stdin.
@@ -157,7 +157,7 @@ func runAgentProcess(ctx context.Context, ag agentInfo, dir, binDir, prompt stri
 	if lp := loginShellPath(); lp != "" { // the app's own PATH is short; agents need node, git …
 		path += ":" + lp
 	}
-	cmd.Env = append(os.Environ(), "PATH="+path+":"+os.Getenv("PATH"), "OMACOVE_AGENT=1", "OMAMAC_AGENT=1")
+	cmd.Env = append(os.Environ(), "PATH="+path+":"+os.Getenv("PATH"), "OMACOVE_AGENT=1")
 	cmd.WaitDelay = 3 * time.Second
 	if ag.ID == "claude" {
 		imgs, err := LoadAIImages(ctx, images)

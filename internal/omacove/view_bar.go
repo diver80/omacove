@@ -49,7 +49,7 @@ func (a *App) syncLauncherBar() {
 		DisableMinimize:   true,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
-		StateKey:          "omamac-launcher-bar",
+		StateKey:          "omacove-launcher-bar",
 		Content:           ui.View(Localized(a.renderLauncherBar)),
 	})
 	win.OnClose(func(e *mygo.CloseEvent) {

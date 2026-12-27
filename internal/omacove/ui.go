@@ -228,6 +228,9 @@ func newApp(configPath string, cli bool) (*App, error) {
 		vaultPath = configPath + ".vault.json"
 	}
 	vault, _ := LoadVault(vaultPath)
+	if cfg.PanelsDir != "" {
+		migrateStateDir(cfg.PanelsDir) // .omamac → .omacove, once (legacy.go)
+	}
 
 	panels, err := LoadPanels(cfg.PanelsDir)
 	if err != nil {
@@ -399,7 +402,7 @@ func (a *App) StartDesktopServices(studioWin *mygo.Window) {
 		// a .omacove file dropped anywhere on the main window opens the import
 		studioWin.OnFileDrop(func(e *mygo.FileDropEvent) {
 			for _, path := range e.Paths {
-				if ext := filepath.Ext(path); strings.EqualFold(ext, "."+ShareFileExt) || strings.EqualFold(ext, "."+legacyShareExt) {
+				if ext := filepath.Ext(path); strings.EqualFold(ext, "."+ShareFileExt) {
 					a.OpenImportFile(path)
 					return
 				}
@@ -477,7 +480,7 @@ func (a *App) syncMainTray() {
 		return
 	}
 	if tray, err := mygo.NewTray(mygo.TrayOptions{
-		ID:      "omamac-master-tray",
+		ID:      "omacove-master-tray",
 		Title:   "⌘ OmaCove",
 		ToolTip: T("OmaCove – Übersicht & Wal-Panel öffnen"),
 	}); err == nil {
@@ -577,7 +580,7 @@ func (a *App) syncAllPanelRuntimes() {
 			if rt.tray == nil {
 				panelID := p.ID
 				if t, err := mygo.NewTray(mygo.TrayOptions{
-					ID:      "omamac-panel-" + p.ID,
+					ID:      "omacove-panel-" + p.ID,
 					Title:   p.TrayLabel(),
 					ToolTip: T(p.Title) + " — " + T(p.Subtitle),
 				}); err == nil {
@@ -701,7 +704,7 @@ func (a *App) togglePanelFlyout(panelID string) {
 		if strings.TrimSpace(htmlDoc) == "" {
 			htmlDoc = synthesizeHTMLForPanel(p)
 		}
-		rt.flyout.Page().LoadHTML(htmlDoc, "https://omamac.local/")
+		rt.flyout.Page().LoadHTML(htmlDoc, "https://omacove.local/")
 		rt.flyout.Page().OnDOMReady(func() {
 			a.pushHTMLPanelUpdate(rt)
 		})
@@ -815,7 +818,7 @@ func (a *App) createFloatingPanelWindow(p *PanelSpec) *mygo.Window {
 		if strings.TrimSpace(htmlDoc) == "" {
 			htmlDoc = synthesizeHTMLForPanel(p)
 		}
-		win.Page().LoadHTML(htmlDoc, "https://omamac.local/")
+		win.Page().LoadHTML(htmlDoc, "https://omacove.local/")
 	} else {
 		opts.HideWindowButtons = true
 		opts.Content = ui.View(Localized(func() {
@@ -1106,7 +1109,7 @@ func (a *App) maybeNotifyStatusChange(p *PanelSpec, prevStatus string) {
 		ID:    panelStatusNotificationPrefix + p.ID,
 		Title: p.Icon + " " + T(p.Title),
 		Body:  body,
-		Group: "omamac-status",
+		Group: "omacove-status",
 	})
 	go func() { _ = n.Show() }()
 }

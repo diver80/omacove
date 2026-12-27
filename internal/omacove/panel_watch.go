@@ -570,14 +570,14 @@ func (a *App) announceExternal(p *PanelSpec, msg string) {
 		ID:    reviewNotificationPrefix + p.ID,
 		Title: "OmaCove",
 		Body:  msg,
-		Group: "omamac-review",
+		Group: "omacove-review",
 	})
 	go func() { _ = n.Show() }()
 }
 
 const (
-	reviewNotificationPrefix      = "omamac-review-"
-	panelStatusNotificationPrefix = "omamac-status-"
+	reviewNotificationPrefix      = "omacove-review-"
+	panelStatusNotificationPrefix = "omacove-status-"
 )
 
 // onNotificationClick opens the main window at the panel a notification is about.

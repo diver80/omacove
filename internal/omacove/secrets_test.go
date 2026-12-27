@@ -21,15 +21,18 @@ func useMemSecrets(t *testing.T) *memSecrets {
 
 func TestMain(m *testing.M) {
 	// Every test runs in its own HOME: a config without panels_dir, say, must never reach
-	// the user's ~/.config/omamac (an old test once converted the real widget folder).
-	home, err := os.MkdirTemp("", "omamac-test-home")
+	// the user's ~/.config/omacove (an old test once converted the real widget folder).
+	home, err := os.MkdirTemp("", "omacove-test-home")
 	if err != nil {
 		panic(err)
 	}
 	_ = os.Setenv("HOME", home)
-	useMemSecrets(nil) // the default for every test
-	setLogPath("")     // tests never write to the user's log
-	legacyVaultItems = &memSecrets{items: map[string][]byte{}}
+	_ = os.Setenv("OMACOVE_NO_KEYCHAIN", "1")                             // any store made from here on is one in memory
+	useMemSecrets(nil)                                                    // the default for every test
+	setLogPath("")                                                        // tests never write to the user's log
+	legacySecretStores = func() (secretItems, secretItems, secretItems) { // never the real Keychain
+		return &memSecrets{items: map[string][]byte{}}, &memSecrets{items: map[string][]byte{}}, &memSecrets{items: map[string][]byte{}}
+	}
 	readClaudeLogin = func(context.Context) (*claudeLogin, error) { return nil, errNoClaudeLogin } // never the real keychain
 	runAgy = func(context.Context, agentInfo, string, string) ([]byte, error) {
 		return nil, errors.New("no agy in tests")

@@ -194,7 +194,7 @@ func TestLaunchAtLoginPlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(raw)
-	if !strings.Contains(s, "/usr/bin/open") || !strings.Contains(s, "/Applications/OmaCove.app") || !strings.Contains(s, "de.diver80.omamac") {
+	if !strings.Contains(s, "/usr/bin/open") || !strings.Contains(s, "/Applications/OmaCove.app") || !strings.Contains(s, "de.diver80.omacove") {
 		t.Fatalf("unexpected plist contents:\n%s", s)
 	}
 	if err := SetLaunchAtLogin(false); err != nil {

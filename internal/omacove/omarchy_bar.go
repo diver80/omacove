@@ -15,7 +15,7 @@ import (
 
 // Omarchy's own bar (omarchy-shell, Quickshell; it replaced Waybar) runs "command"
 // modules of ~/.config/omarchy/shell.json every few seconds and shows what they print
-// in Waybar's JSON. OmaCove puts one there for each item of its menu bar (`omamac bar N`,
+// in Waybar's JSON. OmaCove puts one there for each item of its menu bar (`omacove bar N`,
 // which prints the item once) and one for itself, as omarchy's own `omarchy bar` does:
 // jq on the user's shell.json, or on Omarchy's defaults when there is none yet, then
 // `omarchy-shell shell reloadConfig`. Entries the user moved stay where they are.
@@ -52,19 +52,19 @@ func omarchyShellConfig() (user, defaults string) {
 	return user, defaults
 }
 
-// omarchyModules are OmaCove's entries for n menu bar items: "omamac-1" … and "omamac".
+// omarchyModules are OmaCove's entries for n menu bar items: "omacove-1" … and "omacove".
 func omarchyModules(bin string, n int) []map[string]any {
 	run := shellQuote(bin)
 	var mods []map[string]any
 	for slot := 1; slot <= min(n, barSlots); slot++ {
 		mods = append(mods, map[string]any{
-			"id": fmt.Sprintf("omamac-%d", slot), "type": "command",
+			"id": fmt.Sprintf("omacove-%d", slot), "type": "command",
 			"exec": fmt.Sprintf("%s bar %d", run, slot), "interval": 3,
 			"onClick": fmt.Sprintf("%s open %d", run, slot), "tooltip": "OmaCove",
 		})
 	}
 	return append(mods, map[string]any{
-		"id": "omamac", "type": "command",
+		"id": "omacove", "type": "command",
 		"exec": run + " bar 0", "interval": 3,
 		"onClick": run + " open", "onRightClick": run + " open studio", "tooltip": "OmaCove",
 	})
@@ -74,7 +74,7 @@ func omarchyModules(bin string, n int) []map[string]any {
 // the user's own settings, ours beyond $mods go, new ones come first on the right.
 // With $mods empty it takes all of OmaCove's out.
 const omarchyJQ = `
-def ours: ((.id // "") | tostring | test("^omamac(-[0-9]+)?$"));
+def ours: ((.id // "") | tostring | test("^omacove(-[0-9]+)?$"));
 def arr: if type == "array" then . else [] end;
 ($mods | map({key: .id, value: .}) | from_entries) as $want
 | (if type == "object" then . else {} end)
@@ -115,7 +115,7 @@ func applyOmarchyMods(user, defaults string, mods []map[string]any) (changed boo
 		return false, nil
 	}
 	if src == user {
-		backup := fmt.Sprintf("%s.omamac-backup-%s", user, time.Now().Format("20060102-150405"))
+		backup := fmt.Sprintf("%s.omacove-backup-%s", user, time.Now().Format("20060102-150405"))
 		if err := os.WriteFile(backup, raw, 0o644); err != nil {
 			return false, err
 		}
@@ -168,7 +168,7 @@ func reloadOmarchyShell() {
 	}
 }
 
-// cliBarOnce is `omamac bar N`: the Nth item once, for Omarchy's command modules,
+// cliBarOnce is `omacove bar N`: the Nth item once, for Omarchy's command modules,
 // which also tells the app that the module is there (touchBarSlot).
 func cliBarOnce(slot int, stdout io.Writer) int {
 	touchBarSlot(slot)

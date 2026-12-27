@@ -340,7 +340,7 @@
   // __ubFor gives a widget its own module: run, dispatch and refresh go to that widget.
   g.__ubFor = function (id) {
     var React = g.React;
-    var host = g.__omamacHost || {};
+    var host = g.__omacoveHost || {};
     var ub = {
       css: css,
       keyframes: keyframes,

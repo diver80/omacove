@@ -9,28 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/egoist/mygo"
 )
-
-// keychainService held one Keychain item per vault value before 1.8.1; now only read to move them.
-const keychainService = "de.diver80.omamac.vault"
-
-// legacyVaultItems reads and deletes those old items; tests swap in a map.
-var legacyVaultItems interface {
-	Get(key string) ([]byte, error)
-	Delete(key string) error
-} = legacyVaultStore()
-
-func legacyVaultStore() interface {
-	Get(key string) ([]byte, error)
-	Delete(key string) error
-} {
-	if envVar("NO_KEYCHAIN") == "1" {
-		return &memSecrets{items: map[string][]byte{}}
-	}
-	return mygo.Secrets.Service(keychainService)
-}
 
 // CredentialMeta describes a secret stored in the central OmaCove Vault.
 // The secret Value itself is stored in the macOS Keychain (secrets.go) – in the 0600 vault file
@@ -100,15 +79,10 @@ func LoadVault(path string) (*Vault, error) {
 		}
 	}
 
-	// The Keychain item holds the values; one of the old per-value items (before 1.8.1) only
-	// counts where there is nothing else, and moves into the item with the save below.
+	// The Keychain item holds the values; the file only while the Keychain could not be used.
 	for _, e := range v.Entries {
 		if val, ok := secretStore.get("vault:" + e.Name); ok {
 			v.values[e.Name] = val
-		} else if _, ok := v.values[e.Name]; !ok {
-			if raw, err := legacyVaultItems.Get(e.Name); err == nil && len(raw) > 0 {
-				v.values[e.Name] = string(raw)
-			}
 		}
 	}
 	if len(sf.Values) > 0 {
@@ -188,7 +162,6 @@ func (v *Vault) Delete(name string) error {
 	}
 	v.Entries = next
 	delete(v.values, envKey)
-	_ = legacyVaultItems.Delete(envKey) // an old per-value item (before 1.8.1)
 	return v.saveLocked()
 }
 
