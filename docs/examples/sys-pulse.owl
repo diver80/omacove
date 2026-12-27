@@ -1,0 +1,101 @@
+widget "sys-pulse" {
+  // The omalauncher (OWL) twin of sys-pulse.jsx, converted by hand. Preview: there is no automatic bridge yet (issue #5).
+  // Same command (its Linux branch; /proc works in omalauncher's Arch proot) and the same JSON: badge_text, status, metrics, rows.
+  //   refreshFrequency 15000       -> source p = cmd(...) every 15s json
+  //   render() over metrics / rows -> Grid / for loops below
+  //   Monitor / Refresh buttons    -> terminal("top") / refresh()
+  //   meta.size "medium"           -> size: 6x4 (grid cells, not pixels)
+  //   menubar / status (sidebar)   -> no equivalent on a phone tile; the badge shows as the header's right text
+  // Without the Linux download, it falls back to android.system (memory, storage, uptime from Android itself).
+  meta { owl: 16; description: "System pulse: load, disk, uptime; twin of an OmaCove JSX widget"; version: "0.1"; license: "MIT"; category: "system" }
+  page: 1
+  order: 9
+  size: 6x4
+  minSize: 3x3
+
+  strings {
+    en { title: "System Pulse"; subtitle: "CPU, memory and storage"; memory: "Memory"; storage: "Storage"; uptime: "Uptime"; monitor: "Monitor"; refresh: "Refresh"; loading: "…" }
+    de { title: "System Pulse"; subtitle: "CPU, Speicher und SSD"; memory: "Arbeitsspeicher"; storage: "Speicher"; uptime: "Laufzeit"; monitor: "Monitor"; refresh: "Neu laden"; loading: "…" }
+  }
+
+  // The widget's command, unchanged in what it prints. `optional`: null until Linux is installed and running.
+  source p = cmd("""
+    read l1 _ < /proc/loadavg
+    n=$(nproc)
+    lp=$(awk -v l="$l1" -v n="$n" 'BEGIN { p = l / n * 100; if (p > 100) p = 100; printf "%d", p }')
+    dp=$(df -P / | awk 'NR == 2 { gsub("%", "", $5); print $5 }')
+    up=$(awk '{ d = int($1 / 86400); h = int($1 % 86400 / 3600); m = int($1 % 3600 / 60); if (d > 0) printf "%dd %dh", d, h; else printf "%dh %dm", h, m }' /proc/uptime)
+    st=ok; [ "$dp" -gt 80 ] && st=warn; [ "$dp" -gt 90 ] && st=crit
+    printf '{"badge_text":"Load %s · %s%%","status":"%s","metrics":[{"label":"Load Avg (1m)","value":"%s","unit":"cores","status":"ok","progress":%s},{"label":"Root Disk Used","value":"%s%%","unit":"SSD","status":"%s","progress":%s}],"rows":[{"left":"System Uptime","right":"%s","badge":"ACTIVE","status":"ok"},{"left":"Architecture","right":"%s","badge":"NATIVE","status":"info"}]}' "$l1" "$dp" "$st" "$l1" "$lp" "$dp" "$st" "$dp" "$up" "$(uname -m)"
+  """) every 15s json optional
+
+  // Android's own view of the phone, for when there is no Linux (an OWL-only source, no omacove equivalent).
+  source sys = android.system every 15s
+
+  let memPct = sys.memory.total ? round(sys.memory.used / sys.memory.total * 100) : 0
+  let diskPct = sys.storage.total ? round(sys.storage.used / sys.storage.total * 100) : 0
+  let fallbackMetrics = [{label: str.memory, value: "${memPct}%", unit: fmtBytes(sys.memory.total), status: memPct > 90 ? "crit" : memPct > 80 ? "warn" : "ok", progress: memPct}, {label: str.storage, value: "${diskPct}%", unit: fmtBytes(sys.storage.total), status: diskPct > 90 ? "crit" : diskPct > 80 ? "warn" : "ok", progress: diskPct}]
+  let fallbackRows = [{left: str.uptime, right: "${floor(sys.uptime / 3600)}h", badge: "ANDROID", status: "info"}, {left: "SoC", right: sys.cpu.soc ?? "", badge: "${sys.cpu.cores}", status: "info"}]
+  let useScript = linux && p != null
+  let metrics = useScript ? (p.metrics ?? []) : fallbackMetrics
+  let rows = useScript ? (p.rows ?? []) : fallbackRows
+  let badge = useScript ? p.badge_text : "Android ${sys.build ?? ""}"
+  let level = useScript ? p.status : "info"
+
+  onTap: terminal("top")
+
+  Column {
+    gap: 8
+    Row {
+      gap: 8
+      align: center
+      Text { text: "⚡"; fontSize: 18 }
+      Column {
+        weight: 1
+        gap: 0
+        Text { text: str.title; bold: true; maxLines: 1 }
+        Text { text: str.subtitle; style: small; color: muted; maxLines: 1 }
+      }
+      Text { text: badge ?? str.loading; style: small; maxLines: 1; color: level == "crit" ? red : level == "warn" ? yellow : level == "info" ? blue : green }
+    }
+
+    // metrics: label, value + unit, a progress bar coloured by status.
+    Grid {
+      columns: 2
+      gap: 8
+      for m in metrics {
+        Column {
+          gap: 2
+          Text { text: m.label; style: label; color: muted; maxLines: 1 }
+          Row {
+            gap: 4
+            Text { text: m.value; style: title }
+            Text { text: m.unit ?? ""; style: small; color: muted }
+          }
+          Progress { value: m.progress ?? 0; color: m.status == "crit" ? red : m.status == "warn" ? yellow : m.status == "info" ? blue : green }
+        }
+      }
+    }
+
+    // rows: left, right, a badge coloured by status (a row's url would be onTap: url(r.url)).
+    Column {
+      gap: 4
+      weight: 1
+      for r in rows {
+        Row {
+          gap: 8
+          Text { text: r.left; style: small; maxLines: 1; weight: 1 }
+          Text { text: r.right; style: small; color: muted; maxLines: 1 }
+          Text { text: r.badge ?? ""; fontSize: 10; bold: true; color: background; background: r.status == "crit" ? red : r.status == "warn" ? yellow : r.status == "info" ? blue : green; radius: 4; padding: [5, 1] }
+        }
+      }
+    }
+
+    // The Monitor and Refresh buttons.
+    Row {
+      gap: 8
+      Button { text: str.monitor; onTap: terminal("top") }
+      Button { text: str.refresh; onTap: refresh() }
+    }
+  }
+}
