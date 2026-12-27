@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://diver80.github.io/omacove/sitemap.xml

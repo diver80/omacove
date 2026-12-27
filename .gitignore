@@ -1,7 +1,9 @@
 /build/
 /build.noindex/
 /dist/
-/omamac
+/.mygo/
+/omacove
 /bin/
 .DS_Store
 *.key
+HANDOFF.md
