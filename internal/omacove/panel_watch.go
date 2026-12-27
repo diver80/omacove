@@ -402,7 +402,7 @@ func (ap *approvals) forget(id string) {
 
 // isHeld reports whether p waits for the user to allow its commands.
 func (a *App) isHeld(p *PanelSpec) bool {
-	if a.Config != nil && a.Config.TrustWidgetFolder && p.Type == PanelTypeJSX {
+	if a.Config.trustsFolder() && p.Type == PanelTypeJSX {
 		return false // the user trusts the folder, as Übersicht does (without the vault)
 	}
 	return !a.approved.allowed(p)
@@ -410,7 +410,7 @@ func (a *App) isHeld(p *PanelSpec) bool {
 
 // widgetAllowed reports whether widget id may run the code with fingerprint fp.
 func (a *App) widgetAllowed(id, fp string) bool {
-	if a.Config != nil && a.Config.TrustWidgetFolder {
+	if a.Config.trustsFolder() {
 		return true
 	}
 	return a.approved.allowedFP(id, fp)

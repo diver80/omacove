@@ -158,7 +158,7 @@ func TestWidgetGetsOnlyItsVaultVariables(t *testing.T) {
 	}
 
 	// trusting the folder runs unapproved code – without any vault value
-	app.Config.TrustWidgetFolder = true
+	app.Config.setTrustFolder(true)
 	writeWidgetFile(t, dir, "decl.jsx", strings.Replace(src, "\"env\"", "\"env; true\"", 1))
 	app.reloadPanelFile("decl.jsx")
 	if !app.widgetAllowed(p.ID, commandFingerprint(p)) {
