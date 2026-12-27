@@ -34,9 +34,9 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: go test -race
-        # TestTerminalCommand is macOS-only: it calls terminalCommand without setting goos, so on
-        # Linux it gets the Linux terminal. It runs in the macos job. Drop this -skip once the
-        # test sets goos itself (issue #10).
+        # Skip tracked by open issue #10 (https://github.com/diver80/omacove/issues/10):
+        # TestTerminalCommand calls terminalCommand without setting goos, so on Linux it gets the
+        # Linux terminal. It runs in the macos job. The PR that closes #10 removes this -skip.
         run: go test -race -count=1 -skip '^TestTerminalCommand$' ./...
       - name: Build (CGO_ENABLED=0)
         run: CGO_ENABLED=0 go build -o /dev/null ./cmd/omacove

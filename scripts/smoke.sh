@@ -8,16 +8,23 @@
 # Never against the real Keychain: a config without a vault file seeds example values and
 # saves them over the vault entries of the Keychain / Secret Service item, and -config does
 # not redirect that (issue #9). So this script always runs with OMACOVE_NO_KEYCHAIN=1 (an
-# in-memory store) and a throwaway HOME, and refuses to run if either is undone.
+# in-memory store) and a throwaway HOME, and aborts if that HOME resolves to the caller's real
+# HOME or a child process does not see the NO_KEYCHAIN variables.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+orig_home=$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P || true)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 go build -o "$work/omacove" ./cmd/omacove # before HOME moves, so Go keeps its caches
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" OMACOVE_NO_KEYCHAIN=1 OMAMAC_NO_KEYCHAIN=1
 mkdir -p "$HOME"
-[ "$OMACOVE_NO_KEYCHAIN" = 1 ] && [ "$HOME" = "$work/home" ] || { echo "smoke.sh: refusing to run without a throwaway HOME and OMACOVE_NO_KEYCHAIN=1" >&2; exit 2; }
+refuse() { echo "smoke.sh: refusing to run: $*" >&2; exit 2; }
+new_home=$(cd "$HOME" && pwd -P)
+if [ -n "$orig_home" ] && [ "$new_home" = "$orig_home" ]; then refuse "throwaway HOME resolves to the real HOME ($orig_home)"; fi
+# What the binary will see: a child process must get both variables and the new HOME.
+seen=$(env sh -c 'printf "%s|%s|%s" "${OMACOVE_NO_KEYCHAIN:-}" "${OMAMAC_NO_KEYCHAIN:-}" "$HOME"')
+[ "$seen" = "1|1|$HOME" ] || refuse "a child process sees '$seen', want '1|1|$HOME'"
 
 mkdir -p "$work/widgets"
 cat > "$work/widgets/smoke-ok.jsx" <<'EOF'

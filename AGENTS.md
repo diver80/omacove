@@ -30,19 +30,32 @@ sidebar, dashboard tile, popover). The UI is German and English (see Language).
   `de.diver80.omamac`. Don't rename these without a migration.
 
 ## Security
+The rules below are what every change must hold. Where the code on this branch does not hold one yet, it is listed under "Known
+gaps"; never add a new one.
+
 - **Widget commands run with your rights:** `runWidgetShell` (`widget_engine.go`) runs `scriptShell() -c <command>` in the widget folder with
   the vault and Jira credentials as environment variables and a timeout (`commandTimeout`). Treat every command and every `run()` string
   as untrusted input.
 - **Approve before first run:** a widget written outside OmaCove (a coding agent, an editor, a copied file) runs its `command` and its `run()` calls
   only after the user allowed it (`widgetAllowed`, `approvals` in `panel_watch.go`: fingerprint of the file, stored in
   `approved-commands.json` next to the config, outside the widget folder). A changed file is held again. Exceptions: what OmaCove wrote
-  itself (`ownWrites`) or the user made in OmaCove (its AI, a template or gallery widget, an import there) and the opt-in setting "Run changed widgets without asking" (`Config.TrustWidgetFolder`). Every path
-  that runs a command – the engine's loop, `WidgetBridge.Run` from a page, `runWidgetCommand` – goes through `widgetAllowed`; never add
-  one around it. The one deliberate exception is `omacove check`, which runs a file once because its caller asked for it – with only the
-  variables the widget names, never as a way for the app or a page to run code.
+  itself (`ownWrites`) or the user made in OmaCove (a template or gallery widget, an import there) and the opt-in setting "Run changed
+  widgets without asking" (`Config.TrustWidgetFolder`). Every path that runs a command – the engine's loop, `WidgetBridge.Run` from a
+  page, `runWidgetCommand`, a check while the AI writes a widget – goes through `widgetAllowed`; never add one around it. The one
+  deliberate exception is `omacove check`, which runs a file once because its caller asked for it – with only the variables the widget
+  names, never as a way for the app or a page to run code.
 - **Web views run widget JavaScript:** a page reaches Go only through `WidgetBridge` (`mygo.BindAs("OmaCove", …)`). Every bridge method
-  that runs, opens or changes something must check the widget id and its approval; `Open` (`openURL`) only opens `http(s)://` and `mailto:`, never files or commands.
+  that runs, opens or changes something must check that the widget id is the page's own (never trust an id the page passes) and its
+  approval; `Open` (`openURL`) only opens `http(s)://` and `mailto:`, never files or commands.
   `fetch()` in the goja engine allows only `http(s)://`. Never pass vault values into a page or into `initialState`.
+- **Known gaps on this branch (fixed by #15):** here the code does not yet hold the rules above:
+  - the AI check runs the AI-written `command` and its `run()` calls with vault values before any approval (`ai.go:656` `writeWidget`
+    → `checkWidget` → `runWidgetShell` in `widget_check.go`);
+  - `WidgetBridge.Run` (`widget_engine.go`) trusts the `id` the page passes, so one widget's page can run with another's approval;
+  - `WidgetBridge.Move`, `WidgetBridge.Open` (`widget_engine.go`) and `ToggleDesktop` (`sidebar.go`) act without an id/approval check;
+  - with `Config.TrustWidgetFolder` on, widgets run with the vault values.
+
+  The PR that fixes these updates this section in the same PR: it removes the gaps and states the model it puts in place.
 - **Vault values never reach an AI prompt:** the AI and agents get names and descriptions only (`credentialCatalogText`, `omacove vars`).
   `omacove check` hands a widget only the variables its source names (`onlyVariables` + `panelVariables`, `cli.go`). Values live in ONE
   Keychain / Secret Service item (`secrets.go`), in the 0600 vault file only as fallback. Export/share carries names only.
@@ -71,8 +84,8 @@ widget red; secrets are masked; held widgets don't run; DE/EN texts exist (`i18n
   `approved-commands.json`, vault), not `~/Library/Logs/OmaCove`, not the Keychain or Secret Service. Use `t.TempDir()` +
   `t.Setenv("HOME", …)` and swap the stores with `useMemSecrets(t)` (`secrets_test.go`). Running the binary (smoke tests, trying
   `omacove check`) needs `OMACOVE_NO_KEYCHAIN=1` and a throwaway HOME: a config without a vault file seeds example values and saves them
-  over the `vault:` entries of the real Keychain item, `-config` does not redirect that (issue #9). `smoke.sh` sets both and refuses to
-  run otherwise.
+  over the `vault:` entries of the real Keychain item, `-config` does not redirect that (issue #9). `smoke.sh` sets both and aborts if the
+  throwaway HOME resolves to the caller's real HOME or a child process doesn't see `OMACOVE_NO_KEYCHAIN=1`/`OMAMAC_NO_KEYCHAIN=1`.
 - **UI-thread discipline (mygo 1.0):** UI state belongs to the main thread. Goroutines (widget runs, AI, agents, Jira, bridge calls from
   web views) work on snapshots/clones and apply results only through `a.updateUI(func(){…})` (`ui.go`) or `mygo.RunOnMain`; never block
   the UI thread on network, scripts, AI or a widget's JavaScript (goja calls are time-limited by `guard`).
@@ -102,7 +115,8 @@ widget red; secrets are masked; held widgets don't run; DE/EN texts exist (`i18n
 - **The roles are kept apart.** No agent holds two of them for the same change.
 - **One GitHub issue, one fresh session, one branch and worktree;** the PR body says `Closes #<n>`. The parts of one feature join its branch.
 - **Fix the cause.** A bug fix comes with a test that failed before it. The same kind of problem twice: change the design. Never skip,
-  delete or loosen a test to make it pass.
+  delete or loosen a test to make it pass. The one exception: a CI skip that names an open issue next to it (as `check.yml` does for
+  #10), removed in the PR that closes that issue.
 - **A second agent, in a fresh session that didn't write the change, reviews it before it merges,** a small fix included, against Security,
   UI-thread/reactive rendering and macOS/Linux rules above. It looks for what breaks, not for style. A change to Security gets two reviewers.
 - **After you open a pull request,** read failed checks and comments, fix the cause, and go on until it is through.
