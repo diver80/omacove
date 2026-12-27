@@ -281,52 +281,60 @@
 
     <section id="phone">
       <div class="container">
-        <span class="teaser-badge" data-i18n="phone.badge">Vorschau · in Arbeit</span>
+        <span class="teaser-badge" data-i18n="phone.badge">Vorschau</span>
         <h2 data-i18n="phone.title">Ein Widget für Desktop und Handy</h2>
-        <p class="sub" data-i18n-html="phone.sub">Mit dem Android-Launcher <a href="https://github.com/SimonSchubert/omalauncher" rel="noopener">omalauncher</a> schreibt eine KI Homescreen-Widgets in dessen Sprache OWL, und dessen <code>cmd()</code> führt Shell-Befehle in einer Arch-Linux-Umgebung auf dem Handy aus. Derselbe Befehl und dasselbe JSON können also ein OmaCove-Widget auf dem Mac und ein OWL-Widget auf dem Handy speisen. Unten „System Pulse“ in beiden Formen, von Hand umgesetzt. <strong>Noch keine Funktion:</strong> eine Brücke (Export nach OWL) ist in <a href="https://github.com/diver80/omacove/issues/5" rel="noopener">Issue #5</a> geplant.</p>
+        <p class="sub" data-i18n-html="phone.sub">Mit dem Android-Launcher <a href="https://github.com/SimonSchubert/omalauncher" rel="noopener">omalauncher</a> schreibt eine KI Homescreen-Widgets in dessen Sprache OWL, und dessen <code>cmd()</code> führt Shell-Befehle in einer Arch-Linux-Umgebung auf dem Handy aus. Derselbe Befehl und dasselbe JSON können also ein OmaCove-Widget auf dem Mac und ein OWL-Widget auf dem Handy speisen. Unten „System Pulse“ in beiden Formen: Die OWL-Datei schreibt <code>omacove export --owl sys-pulse.jsx</code>, und <code>omacove import --owl</code> liest sie zurück (<a href="https://github.com/diver80/omacove/blob/main/docs/EXCHANGE.md" rel="noopener">docs/EXCHANGE.md</a>, <a href="https://github.com/diver80/omacove/issues/5" rel="noopener">Issue #5</a>).</p>
         <div class="side">
           <div>
             <h3 data-i18n-html="phone.left">OmaCove-Widget (JSX, Auszug) · <a href="../examples/sys-pulse.jsx">sys-pulse.jsx</a></h3>
 <pre><code>import { css, run } from "uebersicht"
 import { refresh } from "omacove"
 
-export const meta = { title: "System Pulse", icon: "⚡", size: "medium" }
+export const meta = {
+  title: "System Pulse",
+  icon: "⚡",
+  subtitle: "Load, disk and uptime",
+  size: "medium",
+  vault: [],
+  data: "omacove-data/1",   // the opt-in: exports to OWL
+  strings: { de: { subtitle: "Last, Speicher und Laufzeit", refresh: "Neu laden" } },
+  // the exported widget's buttons
+  actions: [{ id: "monitor", label: "Monitor", command: "top", terminal: true }],
+}
 
-// macOS and Linux; same JSON as the OWL widget
+// macOS and Linux; prints the omacove-data/1 JSON
 export const command = `
 if [ "$(uname)" = Darwin ]; then
   read _ l1 _ &lt; &lt;(sysctl -n vm.loadavg); …
 else
   read l1 _ &lt; /proc/loadavg; …
 fi
-printf '{"badge_text":"Load %s · %s%%", …}' …
+…
+st=ok; [ "$dp" -gt 80 ] &amp;&amp; st=warn; [ "$dp" -gt 90 ] &amp;&amp; st=crit
+printf '{"status":"%s","badge":"Load %s · %s%%","metrics":[…],"rows":[…]}' …
 `
 export const refreshFrequency = 15000
 
 // desktop only: menu bar text and sidebar dot
-export const menubar = ({ output }) =&gt;
-  `⚡ ${parse(output)?.badge_text ?? "…"}`
-export const status = ({ output }) =&gt;
-  parse(output)?.status ?? "info"
+export const menubar = ({ output }) =&gt; `⚡ ${parse(output)?.badge ?? "…"}`
+export const status = ({ output }) =&gt; parse(output)?.status ?? "info"
 
 export const render = ({ output }) =&gt; {
   const p = parse(output) ?? { metrics: [], rows: [] }
   return (
     &lt;div&gt;
-      &lt;h3&gt;System Pulse&lt;/h3&gt;
+      &lt;header&gt;… &lt;small style={{ color: tone(p.status) }}&gt;{p.badge ?? "…"}&lt;/small&gt;&lt;/header&gt;
       &lt;div className="grid"&gt;
         {p.metrics.map((m) =&gt; (
           &lt;div key={m.label}&gt;
             &lt;small&gt;{m.label}&lt;/small&gt;
-            &lt;span className="value"&gt;{m.value}&lt;/span&gt;
-            &lt;div className="bar"&gt;&lt;div style={{
-              width: `${m.progress}%`, background: tone(m.status)
-            }} /&gt;&lt;/div&gt;
+            &lt;div&gt;&lt;span className="value"&gt;{m.value}&lt;/span&gt; &lt;small&gt;{m.unit}&lt;/small&gt;&lt;/div&gt;
+            &lt;div className="bar"&gt;&lt;div style={{ width: `${m.progress ?? 0}%`, background: tone(m.status) }} /&gt;&lt;/div&gt;
           &lt;/div&gt;
         ))}
       &lt;/div&gt;
-      {p.rows.map((r) =&gt; &lt;div className="row" key={r.left}&gt;…&lt;/div&gt;)}
-      &lt;button onClick={() =&gt; run("open -a 'Activity Monitor'")}&gt;Monitor&lt;/button&gt;
+      {p.rows.map((r) =&gt; &lt;div className="row" key={r.title}&gt;…&lt;/div&gt;)}
+      &lt;button onClick={() =&gt; run("open -a 'Activity Monitor' || xdg-terminal-exec top")}&gt;Monitor&lt;/button&gt;
       &lt;button onClick={() =&gt; refresh()}&gt;Refresh&lt;/button&gt;
     &lt;/div&gt;
   )
@@ -335,44 +343,68 @@ export const render = ({ output }) =&gt; {
           <div>
             <h3 data-i18n-html="phone.right">omalauncher-Widget (OWL, Auszug) · <a href="../examples/sys-pulse.owl">sys-pulse.owl</a></h3>
 <pre><code>widget "sys-pulse" {
-  meta { owl: 16; version: "0.1"; category: "system" }
-  size: 6x4
+  // omacove-data/1, template 2: made by `omacove export --owl` from sys-pulse.jsx (OmaCove)
+  meta { owl: 16; description: "Load, disk and uptime" }
+  size: 6x3
+  minSize: 3x2
 
   strings {
-    en { title: "System Pulse"; refresh: "Refresh" }
-    de { title: "System Pulse"; refresh: "Neu laden" }
+    en { title: "System Pulse"; subtitle: "Load, disk and uptime"; loading: "…"; refresh: "Refresh"; monitor: "Monitor" }
+    de { title: "System Pulse"; subtitle: "Last, Speicher und Laufzeit"; loading: "…"; refresh: "Neu laden"; monitor: "Monitor" }
   }
 
-  // the widget's command, Linux branch: same JSON out
-  source p = cmd("""
-    read l1 _ &lt; /proc/loadavg
+  source d = cmd("""
+    if [ "$(uname)" = Darwin ]; then
+      …
+    else
+      read l1 _ &lt; /proc/loadavg; n=$(nproc); s=$(cut -d. -f1 /proc/uptime); vol=/
+    fi
     …
-    printf '{"badge_text":"Load %s · %s%%", …}' …
-  """) every 15s json optional
-  source sys = android.system every 15s  // without Linux
+    printf '{"status":"%s","badge":"Load %s · %s%%","metrics":[…],"rows":[…]}' …
+  """) every 15s json
+
+  let glyph = "⚡"
+  let level = d.status ?? "info"
+  let alert = level == "crit" || level == "warn"
+  let tone = level == "crit" ? red : level == "warn" ? yellow : level == "ok" ? green : foreground
+  let metrics = d.metrics ?? []
+  …
 
   Column {
-    Text { text: str.title; bold: true }
+    gap: 8
+    Row {
+      …
+      Text { text: d.badge ?? str.loading; style: small; bold: alert; maxLines: 1; color: alert ? background : tone; background: alert ? tone : transparent; radius: 4; padding: [6, 2] }
+    }
     Grid {
       columns: 2
-      for m in p.metrics {
+      gap: 8
+      for m in metrics {
         Column {
-          Text { text: m.label; style: label }
-          Text { text: m.value; style: title }
-          Progress { value: m.progress }
+          Text { text: m.label; style: label; color: muted; maxLines: 1 }
+          Row {
+            Text { text: m.value; style: title; color: m.status == "crit" ? red : m.status == "warn" ? yellow : m.status == "ok" ? green : foreground }
+            Text { text: m.unit ?? ""; style: small; color: muted }
+          }
+          if m.progress != null {
+            Progress { value: m.progress; color: m.status == "crit" ? red : m.status == "warn" ? yellow : m.status == "ok" ? green : dark_foreground }
+          }
         }
       }
     }
-    for r in p.rows { Row { Text { text: r.left } … } }
+    Column { for r in rows { Row { … } } }
     Row {
-      Button { text: "Monitor"; onTap: terminal("top") }
+      gap: 8
+      wrap: true
+      Button { text: str.monitor; onTap: terminal('top') }
+      …
       Button { text: str.refresh; onTap: refresh() }
     }
   }
 }</code></pre>
           </div>
         </div>
-        <p class="note" data-i18n-html="phone.note">Was sich überträgt: Befehl und Intervall, das JSON (Kennzahlen, Zeilen, Statusfarben), Buttons, deutsche/englische Texte. Was nicht: freie HTML/CSS-Layouts (OWL hat eigene Bausteine), Menüleiste und Seitenleiste, eingebaute Module, reine macOS-Befehle und Schlüsselbund-Geheimnisse in Befehlen. Die JSX-Datei besteht <code>omacove check</code>; die OWL-Datei ist von Hand gegen die OWL-Doku geprüft.</p>
+        <p class="note" data-i18n-html="phone.note">Was sich überträgt: Befehl und Intervall, das JSON (Kennzahlen, Zeilen, Statusfarben aus dem Theme), Buttons, deutsche/englische Texte. Was nicht: freie HTML/CSS-Layouts (OWL hat eigene Bausteine), Menüleiste und Seitenleiste, eingebaute Module, reine macOS-Befehle und Schlüsselbund-Geheimnisse in Befehlen. Die JSX-Datei besteht <code>omacove check</code>; die exportierte OWL-Datei besteht <code>owl-check</code> von omalauncher.</p>
       </div>
     </section>
 
@@ -476,12 +508,12 @@ export const render = ({ output }) =&gt; {
         "inst.mac": "macOS 13 Ventura oder neuer. Der Cask <code>omacove</code> kommt mit dem Release 2.0; bis dahin installiert <code>brew install --cask diver80/tap/omamac</code> Version 1.16 (dieser Cask entfällt mit 2.0). Oder das DMG aus den <a href=\"https://github.com/diver80/omacove/releases\" rel=\"noopener\">Releases</a> laden.",
         "inst.linux": "Ab 2.0 installiert es nach <code>~/.local/omacove.app</code>, mit dem Befehl <code>omacove</code>, und entfernt eine alte 1.x-Installation; bis 2.0 erscheint, installiert es 1.16 unter dem alten Namen. Gemacht für Omarchy (Hyprland + Waybar). Widgets, deren Befehle macOS-Werkzeuge aufrufen, laufen dort nicht.",
         "inst.android": "Ein Prototyp: Die APK hängt an den <a href=\"https://github.com/diver80/omacove/releases\" rel=\"noopener\">Pre-Releases</a> „Android Preview“ (arm64, ab Android 8). Nicht bei Google Play. Handys haben keine Shell, daher laufen Widgets mit Befehlen dort nicht (die Galerie blendet System und Akku aus); Widgets mit <code>fetch()</code> schon.",
-        "phone.badge": "Vorschau · in Arbeit",
+        "phone.badge": "Vorschau",
         "phone.title": "Ein Widget für Desktop und Handy",
-        "phone.sub": "Mit dem Android-Launcher <a href=\"https://github.com/SimonSchubert/omalauncher\" rel=\"noopener\">omalauncher</a> schreibt eine KI Homescreen-Widgets in dessen Sprache OWL, und dessen <code>cmd()</code> führt Shell-Befehle in einer Arch-Linux-Umgebung auf dem Handy aus. Derselbe Befehl und dasselbe JSON können also ein OmaCove-Widget auf dem Mac und ein OWL-Widget auf dem Handy speisen. Unten „System Pulse“ in beiden Formen, von Hand umgesetzt. <strong>Noch keine Funktion:</strong> eine Brücke (Export nach OWL) ist in <a href=\"https://github.com/diver80/omacove/issues/5\" rel=\"noopener\">Issue #5</a> geplant.",
+        "phone.sub": "Mit dem Android-Launcher <a href=\"https://github.com/SimonSchubert/omalauncher\" rel=\"noopener\">omalauncher</a> schreibt eine KI Homescreen-Widgets in dessen Sprache OWL, und dessen <code>cmd()</code> führt Shell-Befehle in einer Arch-Linux-Umgebung auf dem Handy aus. Derselbe Befehl und dasselbe JSON können also ein OmaCove-Widget auf dem Mac und ein OWL-Widget auf dem Handy speisen. Unten „System Pulse“ in beiden Formen: Die OWL-Datei schreibt <code>omacove export --owl sys-pulse.jsx</code>, und <code>omacove import --owl</code> liest sie zurück (<a href=\"https://github.com/diver80/omacove/blob/main/docs/EXCHANGE.md\" rel=\"noopener\">docs/EXCHANGE.md</a>, <a href=\"https://github.com/diver80/omacove/issues/5\" rel=\"noopener\">Issue #5</a>).",
         "phone.left": "OmaCove-Widget (JSX, Auszug) · <a href=\"../examples/sys-pulse.jsx\">sys-pulse.jsx</a>",
         "phone.right": "omalauncher-Widget (OWL, Auszug) · <a href=\"../examples/sys-pulse.owl\">sys-pulse.owl</a>",
-        "phone.note": "Was sich überträgt: Befehl und Intervall, das JSON (Kennzahlen, Zeilen, Statusfarben), Buttons, deutsche/englische Texte. Was nicht: freie HTML/CSS-Layouts (OWL hat eigene Bausteine), Menüleiste und Seitenleiste, eingebaute Module, reine macOS-Befehle und Schlüsselbund-Geheimnisse in Befehlen. Die JSX-Datei besteht <code>omacove check</code>; die OWL-Datei ist von Hand gegen die OWL-Doku geprüft.",
+        "phone.note": "Was sich überträgt: Befehl und Intervall, das JSON (Kennzahlen, Zeilen, Statusfarben aus dem Theme), Buttons, deutsche/englische Texte. Was nicht: freie HTML/CSS-Layouts (OWL hat eigene Bausteine), Menüleiste und Seitenleiste, eingebaute Module, reine macOS-Befehle und Schlüsselbund-Geheimnisse in Befehlen. Die JSX-Datei besteht <code>omacove check</code>; die exportierte OWL-Datei besteht <code>owl-check</code> von omalauncher.",
         "cmp.title": "Im Vergleich", "cmp.sub": "Jedes dieser Werkzeuge ist für etwas anderes gut. Ein kurzer, sachlicher Überblick (Stand Dezember 2026); wenn etwas veraltet ist, bitte ein Issue aufmachen.",
         "cmp.h.what": "Was es ist", "cmp.h.where": "Wo Widgets leben", "cmp.h.how": "Wie Widgets entstehen", "cmp.h.price": "Preis / Quellcode",
         "cmp.oma.what": "KI-gebaute JSX-Widgets + Launcher", "cmp.oma.where": "macOS: Seitenleiste, Desktop, Menüleiste, Dashboard. Linux: Waybar, Dashboard", "cmp.oma.how": "Ein Satz → KI schreibt ein JSX-Widget im Format von Übersicht (Gemini oder Claude); oder von Hand", "cmp.oma.price": "Kostenlos, Open Source (MIT); macOS + Linux, Android-Vorschau",

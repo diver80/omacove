@@ -46,7 +46,7 @@ export const meta = {
   title: "System Pulse",                 // en text; also omalauncher's title
   subtitle: "Load, disk and uptime",     // en text
   icon: "⚡",
-  size: "medium",                        // small 3x2 · wide 6x2 · tall 3x4 · medium 6x4 (OWL grid cells)
+  size: "medium",                        // small 3x2 · wide 6x2 · tall 3x4 · medium 6x3 (OWL grid cells)
   vault: [],                             // vault variable NAMES the command needs; never values
   data: "omacove-data/1",                // the opt-in
   strings: { de: { subtitle: "Last, Speicher und Laufzeit", refresh: "Neu laden" } },
@@ -58,7 +58,9 @@ export const refreshFrequency = 15000              // ms, ≥ 1000
 
 - **Texts:** `title`, `subtitle` and each action's `label` are English. `strings.<lang>` (`de`, `fr`, …) translates
   them by key: `title`, `subtitle`, `loading`, `refresh` and the actions' `id`s. Texts from the command's JSON
-  (labels, row titles) stay as the command prints them.
+  (labels, row titles) stay as the command prints them. The OWL file carries every set whole, and always a `de`
+  set, so omalauncher never falls back to English with a warning: a key the widget doesn't translate gets
+  the English text, except `de`'s `refresh` ("Aktualisieren"). The import drops these fill-ins again.
 - **Actions:** `{id, label, command}` runs a one-line command (OWL `run()`; with `terminal: true`, OWL's
   `terminal()`), `{id, label, url}` opens an `https://` link. They are the exported widget's buttons; OmaCove
   itself draws what the widget's `render()` draws.
@@ -70,17 +72,32 @@ export const refreshFrequency = 15000              // ms, ≥ 1000
 | contract | OmaCove (JSX) | omalauncher (OWL, level 16) |
 |---|---|---|
 | `command`, `refreshFrequency` | `command`, `refreshFrequency` | `source d = cmd("""…""") every 15s json` (bash in Arch Linux; needs omalauncher's Linux download) |
-| `status`, `badge` | `status()`, `menubar()`, header | header text and its colour |
+| `status`, `badge` | `status()`, `menubar()`, header | header text and its colour (a `warn`/`crit` badge is filled) |
 | `metrics`, `rows`, `actions` (links) | `render()` (free) | the generic template: `Grid` of metrics with `Progress`, rows with `onTap: url(…)`, link buttons |
 | `meta.actions` | the widget's own buttons | `Button { onTap: run('…') / terminal('…') / url("…") }` |
 | `title`, `subtitle`, `strings` | `meta`, `meta.strings` | `strings { en { … } de { … } }`, `str.title` |
-| `icon`, `size` | `meta.icon`, `meta.size` | `let glyph`, `size: 6x4` |
+| `icon`, `size` | `meta.icon`, `meta.size` | `let glyph`, `size: 6x3` (`minSize: 3x2`) |
 | `vault` | `meta.vault` (the grant) | `// vault: A, B` comment (names only) |
 | — | `menubar`, sidebar, popover, CSS | — (a phone tile has no menu bar) |
 
 The OWL side is one fixed template ([`sys-pulse.owl`](examples/sys-pulse.owl) is the export of
 [`sys-pulse.jsx`](examples/sys-pulse.jsx)); only its values change. Its first comment carries the marker
-`// omacove-data/1`.
+`// omacove-data/1, template 2`.
+
+Status colours are the Omarchy theme's: `ok` green, `warn` yellow, `crit` red, `info` (or no status) neutral
+(`foreground` for text, `dark_foreground` for bars and dots), for the badge (by `status`) and for each metric's
+value and bar and each row's dot (by their own `status`). Some themes (hackerman) make red and yellow shades of
+green; the filled `warn`/`crit` badge still stands out there.
+
+**Template versions.** The JSON contract stays `omacove-data/1`; the layout has its own number.
+
+| template | marker | changes |
+|---|---|---|
+| 1 | `// omacove-data/1:` | first version: medium 6x4, only the translated texts in `de`, `info` blue |
+| 2 | `// omacove-data/1, template 2:` | medium 6x3, every language set whole (always `de`), neutral `info`, coloured metric values, filled `warn`/`crit` badge |
+
+The export writes template 2; the import reads both (each exactly as that template wrote it) and refuses a
+newer one. A template 1 file imports to the same widget, and exporting it again gives template 2.
 
 ## 4. Export and import
 
