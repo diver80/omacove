@@ -691,7 +691,7 @@ func (a *App) togglePanelFlyout(panelID string) {
 		opts.MinWidth, opts.MinHeight = 240, 80
 		opts.MaxWidth, opts.MaxHeight = 720, 760
 		opts.Width, opts.Height = p.Width, p.Height
-		opts.URL = widgetURL(p.ID, "popover", windowKey(p)[len(windowKey(p))-8:])
+		opts.URL = a.widgetURL(p.ID, "popover", windowKey(p)[len(windowKey(p))-8:])
 		rt.flyout = a.newPanelFlyout(p, opts)
 		return
 	}
@@ -806,7 +806,7 @@ func (a *App) createFloatingPanelWindow(p *PanelSpec) *mygo.Window {
 	}
 	var win *mygo.Window
 	if p.Type == PanelTypeJSX {
-		opts.URL = widgetURL(p.ID, "window", shortKey(windowKey(p)))
+		opts.URL = a.widgetURL(p.ID, "window", shortKey(windowKey(p)))
 		win = mygo.NewWindow(opts)
 	} else if p.Type == PanelTypeHTML {
 		// Outside the macOS desktop layer, HTML has no native header so keep window buttons for closing.

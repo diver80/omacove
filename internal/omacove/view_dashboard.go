@@ -391,7 +391,7 @@ func (a *App) htmlTileView(p *PanelSpec) *mygo.WebView {
 		delete(a.dashWebs, p.ID)
 	}
 	if p.Type == PanelTypeJSX {
-		wv, err := a.studioWin.NewWebView(mygo.WebViewOptions{Transparent: true, URL: widgetURL(p.ID, "tile", shortKey(key))})
+		wv, err := a.studioWin.NewWebView(mygo.WebViewOptions{Transparent: true, URL: a.widgetURL(p.ID, "tile", shortKey(key))})
 		if err != nil {
 			logf("app", "%s: no web view for the dashboard: %v", p.ID, err)
 			return nil

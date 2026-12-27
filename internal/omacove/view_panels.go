@@ -358,7 +358,7 @@ func (a *App) htmlPreviewView(p *PanelSpec) *mygo.WebView {
 	}
 	a.dropPreviewWeb()
 	if p.Type == PanelTypeJSX {
-		wv, err := a.studioWin.NewWebView(mygo.WebViewOptions{Transparent: true, URL: widgetURL(p.ID, "preview", shortKey(key))})
+		wv, err := a.studioWin.NewWebView(mygo.WebViewOptions{Transparent: true, URL: a.widgetURL(p.ID, "preview", shortKey(key))})
 		if err != nil {
 			logf("app", "%s: no preview web view: %v", p.ID, err)
 			return nil

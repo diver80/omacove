@@ -78,3 +78,16 @@ addresses the code names.
 - The "trust the folder" setting runs unapproved code (without vault values) – including its
   network access.
 - Data files a widget imports may change without a new approval (they hold no code).
+- The import check resolves links and checks the real path, but esbuild opens that path
+  again afterwards: a process that can write into the widget folder and swaps a directory
+  in that path for a link between check and read (TOCTOU) can still get a file from outside
+  into the bundle. Such a process can already change the widget folder; the `files/`
+  route does not have this gap (it opens through an `os.Root` of the folder).
+
+## Which page is which widget
+
+OmaCove binds every widget page to its widget(s) when it creates the page: the page's URL
+carries a one-time random token, and the first page that loads it owns it. Only that page
+gets the widget's document, code, state and `run()` – a widget's code cannot load another
+widget's page or code into its own page to act as that widget, and a call from an unknown
+page is refused.

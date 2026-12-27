@@ -122,7 +122,7 @@ func TestRunFromPageCannotBorrowAnotherWidgetsGrant(t *testing.T) {
 	cmd := "echo \"[$GH]\""
 
 	shared := &mygo.Page{}
-	app.eng.noteServed(shared, []string{"a", "b"})
+	bindPageForTest(app.eng, shared, []string{"a", "b"})
 	app.eng.noteBundle(shared, "a")
 	app.eng.noteBundle(shared, "b")
 	out, err := app.runFromPage(shared, "b", cmd)
@@ -134,19 +134,19 @@ func TestRunFromPageCannotBorrowAnotherWidgetsGrant(t *testing.T) {
 		t.Fatal("an unknown caller page was not refused")
 	}
 	other := &mygo.Page{}
-	app.eng.noteServed(other, []string{"a"})
+	bindPageForTest(app.eng, other, []string{"a"})
 	app.eng.noteBundle(other, "a")
 	if _, err := app.runFromPage(other, "b", cmd); err == nil {
 		t.Fatal("a page that does not show B ran as B")
 	}
 	noCode := &mygo.Page{}
-	app.eng.noteServed(noCode, []string{"b"})
+	bindPageForTest(app.eng, noCode, []string{"b"})
 	if _, err := app.runFromPage(noCode, "b", cmd); err == nil {
 		t.Fatal("a page that never got B's code ran as B")
 	}
 
 	own := &mygo.Page{}
-	app.eng.noteServed(own, []string{"b"})
+	bindPageForTest(app.eng, own, []string{"b"})
 	app.eng.noteBundle(own, "b")
 	if out, err := app.runFromPage(own, "b", cmd); err != nil || !strings.Contains(out, "[gh-secret-value-789]") {
 		t.Fatalf("B on its own page lost its grant: %q %v", out, err)
