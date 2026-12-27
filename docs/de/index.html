@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+  <!-- Written by go run ./scripts/sitegen from docs/index.html: do not edit. -->
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title data-i18n="meta.title">OmaMac: KI-gebaute Status-Panels für Menüleiste und Desktop auf dem Mac</title>
+  <meta name="description" data-i18n-content="meta.desc" content="Ein Panel in einem Satz beschreiben: Eine KI schreibt es samt lokalem Datenskript, danach aktualisiert es sich kostenlos und ohne KI. Menüleiste, Desktop-Widgets, Dashboard und Launcher für macOS und Linux (Omarchy)." />
+  <link rel="canonical" href="https://diver80.github.io/omacove/de/" />
+  <link rel="alternate" hreflang="en" href="https://diver80.github.io/omacove/" />
+  <link rel="alternate" hreflang="de" href="https://diver80.github.io/omacove/de/" />
+  <link rel="alternate" hreflang="x-default" href="https://diver80.github.io/omacove/" />
+  <meta name="color-scheme" content="dark light" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="OmaMac" />
+  <meta property="og:url" content="https://diver80.github.io/omacove/de/" />
+  <meta property="og:locale" content="de_DE" />
+  <meta property="og:locale:alternate" content="en_US" />
+  <meta property="og:title" data-i18n-content="meta.title" content="OmaMac: KI-gebaute Status-Panels für Menüleiste und Desktop auf dem Mac" />
+  <meta property="og:description" data-i18n-content="meta.desc" content="Ein Panel in einem Satz beschreiben: Eine KI schreibt es samt lokalem Datenskript, danach aktualisiert es sich kostenlos und ohne KI. Menüleiste, Desktop-Widgets, Dashboard und Launcher für macOS und Linux (Omarchy)." />
+  <meta property="og:image" content="https://diver80.github.io/omacove/omamac-screenshots/16-dashboard.png" />
+  <meta property="og:image:width" content="2640" />
+  <meta property="og:image:height" content="1800" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" data-i18n-content="meta.title" content="OmaMac: KI-gebaute Status-Panels für Menüleiste und Desktop auf dem Mac" />
+  <meta name="twitter:description" data-i18n-content="meta.desc" content="Ein Panel in einem Satz beschreiben: Eine KI schreibt es samt lokalem Datenskript, danach aktualisiert es sich kostenlos und ohne KI. Menüleiste, Desktop-Widgets, Dashboard und Launcher für macOS und Linux (Omarchy)." />
+  <meta name="twitter:image" content="https://diver80.github.io/omacove/omamac-screenshots/16-dashboard.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "OmaMac",
+    "alternateName": "omacove",
+    "description": "Ein Panel in einem Satz beschreiben: Eine KI schreibt es samt lokalem Datenskript, danach aktualisiert es sich kostenlos und ohne KI. Menüleiste, Desktop-Widgets, Dashboard und Launcher für macOS und Linux (Omarchy).",
+    "url": "https://diver80.github.io/omacove/",
+    "image": "https://diver80.github.io/omacove/omamac-screenshots/16-dashboard.png",
+    "screenshot": "https://diver80.github.io/omacove/omamac-screenshots/01-panels.png",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "macOS 13+, Linux",
+    "softwareVersion": "1.16.1",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+    "downloadUrl": "https://github.com/diver80/omacove/releases/latest",
+    "installUrl": "https://github.com/diver80/omacove#installation",
+    "author": { "@type": "Person", "name": "Frank Hess", "url": "https://github.com/diver80" },
+    "sameAs": "https://github.com/diver80/omacove"
+  }
+  </script>
+  <link rel="icon" type="image/png" href="../icon.png" />
+  <style>
+    :root {
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --bg: #0f111a; --bg-2: #151826; --surface: #1a1e2e; --border: rgba(255,255,255,.09);
+      --text: #e8eaf3; --text-2: #b9bdd0; --muted: #868ca5;
+      --accent: #7aa2f7; --accent-2: #bb9af7; --accent-ink: #0f111a; --accent-soft: rgba(122,162,247,.14);
+      --green: #9ece6a; --yellow: #e0af68; --red: #f7768e;
+      --code-bg: #0b0d14; --radius: 14px; --max: 1120px;
+      --glow: radial-gradient(900px 480px at 50% -60px, rgba(122,162,247,.22), transparent 70%), radial-gradient(600px 380px at 85% 10%, rgba(187,154,247,.14), transparent 70%);
+    }
+    html[data-theme="light"] {
+      --bg: #f6f6f3; --bg-2: #eeeee9; --surface: #ffffff; --border: rgba(20,24,36,.1);
+      --text: #161925; --text-2: #3b4152; --muted: #666d80;
+      --accent: #2f5fd0; --accent-2: #7a4fd0; --accent-ink: #ffffff; --accent-soft: rgba(47,95,208,.1);
+      --green: #3f8f1f; --yellow: #a86a00; --red: #c4304f;
+      --code-bg: #f0f1f5;
+      --glow: radial-gradient(900px 480px at 50% -60px, rgba(47,95,208,.13), transparent 70%);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; font: 16px/1.6 var(--sans); background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    img { max-width: 100%; display: block; }
+    code, pre { font-family: var(--mono); font-size: .86em; }
+    :not(pre) > code { background: var(--accent-soft); padding: .1em .35em; border-radius: 5px; }
+    .container { max-width: var(--max); margin: 0 auto; padding: 0 22px; }
+    .skip { position: absolute; left: -999px; }
+    .skip:focus { left: 12px; top: 12px; background: var(--surface); padding: 6px 10px; z-index: 99; }
+
+    header.nav { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
+    .nav-inner { display: flex; align-items: center; gap: 18px; height: 60px; }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; }
+    .brand img { width: 28px; height: 28px; border-radius: 7px; }
+    .brand small { color: var(--muted); font-weight: 500; }
+    .nav-links { display: flex; gap: 18px; margin-left: auto; font-size: .93rem; }
+    .nav-links a { color: var(--text-2); }
+    .pill { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+    .pill a, .pill button { background: none; border: 0; color: var(--muted); font: inherit; font-size: .82rem; padding: 4px 10px; cursor: pointer; }
+    .pill .active { background: var(--accent-soft); color: var(--text); }
+    .pill a:hover { text-decoration: none; color: var(--text); }
+
+    .hero { background: var(--glow); padding: 72px 0 40px; text-align: center; }
+    .eyebrow { display: inline-block; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--border); border-radius: 999px; padding: 3px 12px; margin-bottom: 18px; }
+    h1 { font-size: clamp(2rem, 5vw, 3.3rem); line-height: 1.1; margin: 0 auto 18px; max-width: 860px; letter-spacing: -.02em; }
+    .lead { font-size: 1.15rem; color: var(--text-2); max-width: 720px; margin: 0 auto 28px; }
+    .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .btn { display: inline-block; padding: 11px 20px; border-radius: 10px; font-weight: 600; border: 1px solid var(--border); color: var(--text); background: var(--surface); }
+    .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+    .btn:hover { text-decoration: none; filter: brightness(1.08); }
+    .hero-cmd { margin: 26px auto 0; display: inline-flex; align-items: center; gap: 10px; background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 8px 8px 14px; font-family: var(--mono); font-size: .9rem; max-width: 100%; overflow-x: auto; }
+    .hero-shot { margin: 44px auto 0; max-width: 1000px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); box-shadow: 0 30px 80px -30px rgba(0,0,0,.6); }
+    .note { color: var(--muted); font-size: .9rem; }
+
+    section { padding: 70px 0; }
+    section.alt { background: var(--bg-2); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+    h2 { font-size: clamp(1.6rem, 3.2vw, 2.2rem); margin: 0 0 10px; letter-spacing: -.01em; }
+    .sub { color: var(--text-2); max-width: 760px; margin: 0 0 34px; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+    .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+    .card p { margin: 0; color: var(--text-2); font-size: .95rem; }
+    .card .ico { font-size: 1.4rem; margin-bottom: 8px; }
+
+    .steps { counter-reset: s; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .steps .card::before { counter-increment: s; content: counter(s); display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; margin-bottom: 10px; }
+
+    .shots { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+    figure { margin: 0; }
+    figure img { border-radius: 10px; border: 1px solid var(--border); cursor: zoom-in; background: var(--surface); }
+    figcaption { color: var(--muted); font-size: .88rem; margin-top: 8px; }
+
+    .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .tab { background: var(--surface); border: 1px solid var(--border); color: var(--text-2); border-radius: 8px; padding: 7px 14px; font: inherit; font-size: .92rem; cursor: pointer; }
+    .tab.active { border-color: var(--accent); color: var(--text); }
+    .panel { display: none; } .panel.active { display: block; }
+    pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: 0 0 12px; line-height: 1.5; }
+    .copy { background: var(--accent-soft); border: 0; color: var(--accent); border-radius: 7px; padding: 4px 10px; font: inherit; font-size: .8rem; cursor: pointer; }
+    .codebox { position: relative; }
+    .codebox .copy { position: absolute; top: 8px; right: 8px; }
+
+    .teaser-badge { display: inline-block; background: rgba(224,175,104,.16); color: var(--yellow); border: 1px solid rgba(224,175,104,.4); border-radius: 999px; font-size: .78rem; font-weight: 700; padding: 2px 10px; letter-spacing: .04em; text-transform: uppercase; margin-bottom: 12px; }
+    .side { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); align-items: start; }
+    .side h3 { margin: 0 0 8px; font-size: .95rem; color: var(--text-2); }
+    .side pre { max-height: 460px; font-size: .78rem; }
+
+    table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+    .tablewrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: .82rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
+    tr:last-child td { border-bottom: 0; }
+    td:first-child { font-weight: 600; white-space: nowrap; }
+    tr.self td { background: var(--accent-soft); }
+
+    details { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; margin-bottom: 10px; }
+    summary { cursor: pointer; font-weight: 600; }
+    details p { color: var(--text-2); margin: 10px 0 0; }
+
+    footer { padding: 40px 0 60px; color: var(--muted); font-size: .9rem; border-top: 1px solid var(--border); }
+    footer .container { display: flex; gap: 18px; flex-wrap: wrap; justify-content: space-between; }
+
+    #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; place-items: center; z-index: 50; padding: 20px; cursor: zoom-out; }
+    #lightbox.open { display: grid; }
+    #lightbox img { max-height: 92vh; border-radius: 8px; }
+    @media (max-width: 760px) { .nav-links { display: none; } .side { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#top" data-i18n="nav.skip">Zum Inhalt springen</a>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top"><img src="../icon.png" alt="" width="28" height="28" /><span>OmaMac</span><small>omacove</small></a>
+      <nav class="nav-links" aria-label="Main">
+        <a href="#features" data-i18n="nav.features">Funktionen</a>
+        <a href="#screenshots" data-i18n="nav.shots">Screenshots</a>
+        <a href="#install" data-i18n="nav.install">Installation</a>
+        <a href="#phone" data-i18n="nav.phone">Handy</a>
+        <a href="#compare" data-i18n="nav.compare">Vergleich</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/diver80/omacove" rel="noopener">GitHub</a>
+      </nav>
+      <div class="pill" role="group" aria-label="Theme">
+        <button type="button" id="theme-dark" class="active" title="Dark">☾</button>
+        <button type="button" id="theme-light" title="Light">☀</button>
+      </div>
+      <div class="pill" role="group" aria-label="Language">
+        <a id="btn-en" href="../" hreflang="en" lang="en" title="English">EN</a>
+        <a id="btn-de" class="active" href="./" hreflang="de" lang="de" title="Deutsch">DE</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <span class="eyebrow" data-i18n="hero.eyebrow">macOS · Linux (Omarchy) · kostenlos</span>
+        <h1 data-i18n="hero.title">Ein Panel in einem Satz beschreiben. Kostenlos weiterlaufen lassen.</h1>
+        <p class="lead" data-i18n-html="hero.lead">Eine KI (Gemini oder Claude) schreibt das Panel <em>und</em> ein kleines lokales Shell- oder Python-Skript für seine Daten. Danach aktualisiert es sich auf deinem Rechner, ohne KI und ohne Tokens: in der Menüleiste, als Desktop-Widget, auf einem Dashboard, neben einem Tastatur-Launcher.</p>
+        <div class="cta">
+          <a class="btn primary" href="#install" data-i18n="hero.install">Installieren</a>
+          <a class="btn" href="https://github.com/diver80/omacove" rel="noopener" data-i18n="hero.github">Quellcode auf GitHub</a>
+        </div>
+        <div class="hero-cmd"><code id="cmd-hero">brew install --cask diver80/tap/omamac</code><button class="copy" type="button" data-copy="cmd-hero" data-i18n="btn.copy">Kopieren</button></div>
+        <p class="note" data-i18n-html="hero.name"><strong>OmaMac</strong> ist die App, <strong>omacove</strong> ihr Repository. Der Name steht für „Omarchy on the Mac“; ein unabhängiges Projekt, nicht mit Omarchy verbunden.</p>
+        <div class="hero-shot"><img src="../omamac-screenshots/de/16-dashboard.png" width="2640" height="1800" alt="OmaMac-Dashboard mit Jira-, Atlassian-Status- und Agenten-Limit-Panels" data-i18n-alt="alt.dashboard" data-full /></div>
+      </div>
+    </section>
+
+    <section id="how">
+      <div class="container">
+        <h2 data-i18n="how.title">So funktioniert es</h2>
+        <p class="sub" data-i18n="how.sub">Die KI braucht es nur einmal: wenn ein Panel entsteht oder geändert wird.</p>
+        <div class="steps">
+          <div class="card"><h3 data-i18n="how.1.t">Sagen, was du willst</h3><p data-i18n="how.1.d">„Zeig meine offenen Pull-Requests und werde rot, wenn CI fehlschlägt.“ Ein Screenshot oder Entwurf hilft, wenn du einen hast.</p></div>
+          <div class="card"><h3 data-i18n="how.2.t">Die KI schreibt Panel + Skript</h3><p data-i18n="how.2.d">Eine native oder HTML-Panel-Beschreibung und ein lokales Datenskript, das JSON ausgibt. Die Antwort erscheint live, Änderungen sagst du in normalen Worten.</p></div>
+          <div class="card"><h3 data-i18n="how.3.t">Es läuft lokal</h3><p data-i18n="how.3.d">Das Skript läuft im eingestellten Takt auf deinem Rechner. Keine KI-Aufrufe, keine Tokens, kein Server dazwischen.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="alt">
+      <div class="container">
+        <h2 data-i18n="feat.title">Funktionen</h2>
+        <p class="sub" data-i18n="feat.sub">Kleine, fokussierte Panels überall, wo du hinschaust, plus ein Launcher für Apps und Fenster.</p>
+        <div class="grid">
+          <div class="card"><div class="ico">▤</div><h3 data-i18n="feat.places.t">Menüleiste, Desktop, Dashboard</h3><p data-i18n="feat.places.d">Jedes Panel hat drei Schalter: Menüleisten-Eintrag mit Popover, schwebendes Desktop-Widget, Dashboard-Kachel.</p></div>
+          <div class="card"><div class="ico">✦</div><h3 data-i18n="feat.ai.t">Mit einem Satz gebaut</h3><p data-i18n="feat.ai.d">Gemini (Antigravity-Login oder API-Schlüssel) oder Claude baut und ändert Panels. Coding-Agents (Claude Code, Codex, Gemini CLI, opencode) können auch im Panel-Ordner arbeiten.</p></div>
+          <div class="card"><div class="ico">⚡</div><h3 data-i18n="feat.free.t">Null Tokens im Betrieb</h3><p data-i18n="feat.free.d">Panels aktualisieren sich mit ihrem eigenen Shell- oder Python-Skript. &lt;code&gt;omamac check&lt;/code&gt; führt eins aus und zeigt eine Vorschau.</p></div>
+          <div class="card"><div class="ico">⌥</div><h3 data-i18n="feat.launcher.t">Launcher (⌥ Leertaste)</h3><p data-i18n="feat.launcher.d">Ein Feld für Apps, Panels und Fensteranordnungen. Ein Name öffnet, was er nennt; ein Satz geht an einen Agenten.</p></div>
+          <div class="card"><div class="ico">🔑</div><h3 data-i18n="feat.vault.t">Tresor im Schlüsselbund</h3><p data-i18n="feat.vault.d">Skripte bekommen Tokens und Suchbegriffe als &lt;code&gt;$VARIABLE&lt;/code&gt;; die KI sieht nur den Namen.</p></div>
+          <div class="card"><div class="ico">⇄</div><h3 data-i18n="feat.share.t">Teilen und importieren</h3><p data-i18n="feat.share.d">Panels als &lt;code&gt;.omamac&lt;/code&gt;-Datei exportieren, ohne Daten und Geheimnisse. Der Import zeigt jeden Befehl vorher und fügt Panels ausgeschaltet hinzu.</p></div>
+          <div class="card"><div class="ico">◫</div><h3 data-i18n="feat.builtin.t">Eingebaute Module</h3><p data-i18n="feat.builtin.d">Jira Quick-Access, Jira-Aktivität, Jira-Woche, Atlassian-Status und Agenten-Limits (Claude Code, Antigravity).</p></div>
+          <div class="card"><div class="ico">🐧</div><h3 data-i18n="feat.linux.t">Linux und Omarchy</h3><p data-i18n="feat.linux.d">Läuft unter Hyprland mit Waybar: Menüleisten-Einträge werden Waybar-Module, Geheimnisse liegen im Secret Service.</p></div>
+          <div class="card"><div class="ico">🌐</div><h3 data-i18n="feat.i18n.t">Deutsch und Englisch</h3><p data-i18n="feat.i18n.d">Folgt der Systemsprache, umschaltbar in den Einstellungen. Updates kommen signiert aus den GitHub-Releases.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <div class="container">
+        <h2 data-i18n="shots.title">Screenshots</h2>
+        <p class="sub" data-i18n="shots.sub">Zum Vergrößern auf ein Bild klicken.</p>
+        <div class="shots">
+          <figure><img loading="lazy" src="../omamac-screenshots/de/01-panels.png" width="2640" height="1640" alt="Panel-Ansicht mit Live-Vorschau" data-i18n-alt="alt.panels" data-full /><figcaption data-i18n="cap.panels">Panels: Live-Vorschau, Intervall und Aktionen.</figcaption></figure>
+          <figure><img loading="lazy" src="../omamac-screenshots/de/02-neues-panel.png" width="2640" height="1640" alt="Dialog „Neues Panel“" data-i18n-alt="alt.new" data-full /><figcaption data-i18n="cap.new">Ein neues Panel aus einem Satz.</figcaption></figure>
+          <figure><img loading="lazy" src="../omamac-screenshots/de/05-schnellstart.png" width="1360" height="960" alt="Launcher" data-i18n-alt="alt.launcher" data-full /><figcaption data-i18n="cap.launcher">Der Launcher (⌥ Leertaste).</figcaption></figure>
+          <figure><img loading="lazy" src="../omamac-screenshots/de/18-agenten-limits.png" width="880" height="860" alt="Panel Agenten-Limits" data-i18n-alt="alt.limits" data-full /><figcaption data-i18n="cap.limits">Agenten-Limits: Sitzung und Woche von Claude Code.</figcaption></figure>
+          <figure><img loading="lazy" src="../omamac-screenshots/de/12-teilen.png" width="2640" height="1640" alt="Panels teilen" data-i18n-alt="alt.share" data-full /><figcaption data-i18n="cap.share">Panels ohne Geheimnisse teilen.</figcaption></figure>
+          <figure><img loading="lazy" src="../omamac-screenshots/de/03-vorlagen.png" width="2640" height="1520" alt="Vorlagen" data-i18n-alt="alt.templates" data-full /><figcaption data-i18n="cap.templates">Vorlagen als Ausgangspunkt.</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="alt">
+      <div class="container">
+        <h2 data-i18n="inst.title">Installation</h2>
+        <p class="sub" data-i18n="inst.sub">Kostenlos. OmaMac hält sich über signierte GitHub-Releases selbst aktuell.</p>
+        <div class="tabs" role="tablist">
+          <button class="tab active" type="button" data-tab="mac">macOS</button>
+          <button class="tab" type="button" data-tab="linux">Linux (Omarchy)</button>
+        </div>
+        <div class="panel active" data-panel="mac">
+          <div class="codebox"><pre><code id="cmd-mac">brew install --cask diver80/tap/omamac</code></pre><button class="copy" type="button" data-copy="cmd-mac" data-i18n="btn.copy">Kopieren</button></div>
+          <p class="note" data-i18n-html="inst.mac">macOS 13 Ventura oder neuer. Oder das DMG aus dem <a href="https://github.com/diver80/omacove/releases/latest" rel="noopener">neuesten Release</a> laden.</p>
+        </div>
+        <div class="panel" data-panel="linux">
+          <div class="codebox"><pre><code id="cmd-linux">curl -fsSL https://github.com/diver80/omacove/releases/latest/download/install.sh | sh</code></pre><button class="copy" type="button" data-copy="cmd-linux" data-i18n="btn.copy">Kopieren</button></div>
+          <p class="note" data-i18n-html="inst.linux">Installiert nach <code>~/.local/omamac.app</code>, mit dem Befehl <code>omamac</code>. Gemacht für Omarchy (Hyprland + Waybar). Skripte, die macOS-Befehle aufrufen, laufen dort nicht.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="phone">
+      <div class="container">
+        <span class="teaser-badge" data-i18n="phone.badge">Vorschau · in Arbeit</span>
+        <h2 data-i18n="phone.title">Ein Widget für Desktop und Handy</h2>
+        <p class="sub" data-i18n-html="phone.sub">Mit dem Android-Launcher <a href="https://github.com/SimonSchubert/omalauncher" rel="noopener">omalauncher</a> schreibt eine KI Homescreen-Widgets in dessen Sprache OWL. Das Skript eines Panels gibt schon schlichtes JSON aus, also können dieselben Daten ein OWL-Widget speisen. Unten das Starter-Panel „System Pulse“, von Hand umgesetzt. <strong>Noch keine Funktion:</strong> ein <code>omamac export --owl</code> ist in <a href="https://github.com/diver80/omacove/issues/5" rel="noopener">Issue #5</a> geplant.</p>
+        <div class="side">
+          <div>
+            <h3 data-i18n="phone.left">OmaMac-Panel (JSON, Auszug)</h3>
+<pre><code>{
+  "id": "01-sys-pulse",
+  "title": "Apple Silicon System Pulse",
+  "type": "native",
+  "refresh_seconds": 15,
+  "command": "load=$(sysctl -n vm.loadavg | awk '{print $2}'); …
+              printf '{\"badge_text\":\"Load %s • %s\",
+                       \"metrics\":[…], \"rows\":[…]}' …",
+  "metrics": [
+    { "label": "Load Avg (1m)", "value": "1.42",
+      "unit": "cores", "status": "ok", "progress": 35 },
+    { "label": "Root Disk Used", "value": "48%",
+      "unit": "NVMe", "status": "ok", "progress": 48 }
+  ],
+  "rows": [
+    { "left": "Kernel / Arch", "right": "Darwin arm64",
+      "badge": "APPLE SILICON", "status": "ok" }
+  ],
+  "actions": [
+    { "label": "Activity Monitor",
+      "command": "open -a 'Activity Monitor'" },
+    { "label": "Refresh Now", "command": "echo refreshed" }
+  ]
+}</code></pre>
+          </div>
+          <div>
+            <h3 data-i18n="phone.right">omalauncher-Widget (OWL, Auszug)</h3>
+<pre><code>widget "sys-pulse" {
+  meta { owl: 16; version: "0.1"; category: "system" }
+  size: 6x4
+
+  strings {
+    en { title: "System Pulse"; refresh: "Refresh" }
+    de { title: "System Pulse"; refresh: "Neu laden" }
+  }
+
+  // the panel's script, Linux version: same JSON out
+  source p = cmd("""
+    read l1 _ &lt; /proc/loadavg
+    …
+    printf '{"badge_text":"Load %s · %s%%", …}' …
+  """) every 15s json optional
+  source sys = android.system every 15s  // without Linux
+
+  Column {
+    Text { text: str.title; bold: true }
+    Grid {
+      columns: 2
+      for m in p.metrics {
+        Column {
+          Text { text: m.label; style: label }
+          Text { text: m.value; style: title }
+          Progress { value: m.progress }
+        }
+      }
+    }
+    for r in p.rows { Row { Text { text: r.left } … } }
+    Row {
+      Button { text: "Monitor"; onTap: terminal("top") }
+      Button { text: str.refresh; onTap: refresh() }
+    }
+  }
+}</code></pre>
+          </div>
+        </div>
+        <p class="note" data-i18n-html="phone.note">Was sich überträgt: Skript und Intervall, Kennzahlen, Zeilen, Statusfarben, Link- und Befehls-Aktionen, deutsche/englische Texte. Was nicht: HTML-Panels, die Menüleiste, eingebaute Module, reine macOS-Befehle und Schlüsselbund-Geheimnisse in Skripten.</p>
+      </div>
+    </section>
+
+    <section id="compare" class="alt">
+      <div class="container">
+        <h2 data-i18n="cmp.title">Im Vergleich</h2>
+        <p class="sub" data-i18n="cmp.sub">Jedes dieser Werkzeuge ist für etwas anderes gut. Ein kurzer, sachlicher Überblick (Stand Dezember 2026); wenn etwas veraltet ist, bitte ein Issue aufmachen.</p>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th scope="col"></th><th scope="col" data-i18n="cmp.h.what">Was es ist</th><th scope="col" data-i18n="cmp.h.where">Wo Widgets leben</th><th scope="col" data-i18n="cmp.h.how">Wie Widgets entstehen</th><th scope="col" data-i18n="cmp.h.price">Preis / Quellcode</th></tr></thead>
+            <tbody>
+              <tr class="self"><td>OmaMac</td><td data-i18n="cmp.oma.what">KI-gebaute Status-Panels + Launcher</td><td data-i18n="cmp.oma.where">Menüleiste, Desktop, Dashboard; Waybar unter Linux</td><td data-i18n="cmp.oma.how">Ein Satz → KI schreibt Panel + lokales Skript (Gemini oder Claude)</td><td data-i18n="cmp.oma.price">Kostenlos, Quellcode auf GitHub; macOS + Linux</td></tr>
+              <tr><td><a href="https://wishbar.app/" rel="noopener">Wishbar</a></td><td data-i18n="cmp.wish.what">Menüleisten-App für KI-gebaute Widgets</td><td data-i18n="cmp.wish.where">Menüleiste</td><td data-i18n="cmp.wish.how">Ein Wunsch in normalen Worten → das eigene ChatGPT- oder Claude-Konto baut ihn</td><td data-i18n="cmp.wish.price">Einmalkauf; Closed Source; macOS 13+</td></tr>
+              <tr><td><a href="https://tracesof.net/uebersicht/" rel="noopener">Übersicht</a></td><td data-i18n="cmp.ueb.what">Desktop-Widgets</td><td data-i18n="cmp.ueb.where">Desktop</td><td data-i18n="cmp.ueb.how">Von Hand geschriebenes JSX/HTML/CSS mit Shell-Befehl</td><td data-i18n="cmp.ueb.price">Kostenlos, Open Source (GPL-3.0); macOS</td></tr>
+              <tr><td><a href="https://swiftbar.app/" rel="noopener">SwiftBar</a></td><td data-i18n="cmp.swift.what">Menüleisten-Plugins (BitBar-kompatibel)</td><td data-i18n="cmp.swift.where">Menüleiste</td><td data-i18n="cmp.swift.how">Von Hand geschriebene Skripte in beliebiger Sprache, die ein Textformat ausgeben</td><td data-i18n="cmp.swift.price">Kostenlos, Open Source (MIT); macOS</td></tr>
+              <tr><td><a href="https://www.raycast.com/" rel="noopener">Raycast</a></td><td data-i18n="cmp.ray.what">Launcher mit Erweiterungen und KI</td><td data-i18n="cmp.ray.where">Launcher-Fenster, Menüleisten-Befehle</td><td data-i18n="cmp.ray.how">Erweiterungen in React/TypeScript, großer Store</td><td data-i18n="cmp.ray.price">Kern kostenlos, Pro (KI) kostenpflichtig; Closed Source</td></tr>
+              <tr><td><a href="https://sidebarapp.net/" rel="noopener">Sidebar</a></td><td data-i18n="cmp.side.what">Dock-Ersatz am Bildschirmrand</td><td data-i18n="cmp.side.where">Seitenleiste mit Widgets, Vorschauen, Startmenü</td><td data-i18n="cmp.side.how">Eingebaute Widgets</td><td data-i18n="cmp.side.price">Kostenpflichtige Lizenz (Testphase); Closed Source; macOS 13+</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="container">
+        <h2>FAQ</h2>
+        <details><summary data-i18n="faq.1.q">Nutzt OmaMac ständig KI?</summary><p data-i18n="faq.1.a">Nein. Die KI wird genutzt, wenn du ein Panel erstellst oder änderst. Danach aktualisiert das eigene Skript des Panels es lokal, das kostet keine Tokens.</p></details>
+        <details><summary data-i18n="faq.2.q">Welche KI brauche ich?</summary><p data-i18n="faq.2.a">Gemini über einen Antigravity-Login oder API-Schlüssel, oder Claude. Coding-Agents wie Claude Code, Codex, Gemini CLI oder opencode können Panels auch im Panel-Ordner schreiben.</p></details>
+        <details><summary data-i18n="faq.3.q">Sieht die KI meine Tokens und Passwörter?</summary><p data-i18n="faq.3.a">Nein. Geheimnisse liegen im macOS-Schlüsselbund (unter Linux im Secret Service) und erreichen Skripte als $VARIABLE. Die KI sieht nur den Namen; Exporte lassen Geheimnisse weg.</p></details>
+        <details><summary data-i18n="faq.4.q">Ist ein Skript, das die KI geschrieben hat, sicher?</summary><p data-i18n="faq.4.a">Das entscheidest du. Befehle, die außerhalb von OmaMac geschrieben wurden, und importierte Panels laufen erst nach deiner Freigabe, und jeder Import zeigt seinen Befehl vorher.</p></details>
+        <details><summary data-i18n="faq.5.q">OmaMac oder omacove?</summary><p data-i18n="faq.5.a">OmaMac ist die App, omacove das GitHub-Repository. Homebrew installiert sie als diver80/tap/omamac.</p></details>
+        <details><summary data-i18n="faq.6.q">Läuft es unter Linux oder Windows?</summary><p data-i18n="faq.6.a">Linux, gemacht für Omarchy (Hyprland + Waybar), wird unterstützt. Windows-Builds gibt es, sie sind aber experimentell; AppleScript und macOS-Terminals funktionieren dort nicht.</p></details>
+        <details><summary data-i18n="faq.7.q">Kann ich meine Panels auf dem Handy nutzen?</summary><p data-i18n="faq.7.a">Noch nicht. Ein Export zu den OWL-Widgets von omalauncher wird untersucht; siehe den Abschnitt oben und Issue #5.</p></details>
+        <details><summary data-i18n="faq.8.q">Verfolgt mich diese Seite?</summary><p data-i18n="faq.8.a">Nein. Keine Analyse, keine Cookies, keine externen Schriften oder Skripte. Nur deine Wahl von Farbschema und Sprache bleibt im lokalen Speicher deines Browsers.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>OmaMac · <a href="https://github.com/diver80/omacove" rel="noopener">github.com/diver80/omacove</a></span>
+      <span><a href="https://github.com/diver80/omacove/releases" rel="noopener">Releases</a> · <a href="https://github.com/diver80/omacove/blob/main/CHANGELOG.md" rel="noopener">Changelog</a> · <a href="https://github.com/diver80/omacove/issues" rel="noopener">Issues</a></span>
+      <span data-i18n="foot.omarchy">Nicht mit Omarchy oder omalauncher verbunden.</span>
+    </div>
+  </footer>
+
+  <div id="lightbox" aria-hidden="true"><img id="lightbox-img" src="data:," alt="" /></div>
+
+  <script>
+    const i18n = {
+      en: {
+        "meta.title": "OmaMac: AI-built status panels for the macOS menu bar and desktop",
+        "meta.desc": "Describe a panel in one sentence: an AI writes it and its local data script, then it refreshes for free, without AI. Menu bar, desktop widgets, dashboard and launcher for macOS and Linux (Omarchy).",
+        "btn.copy": "Copy", "btn.copied": "Copied"
+      },
+      de: {
+        "meta.title": "OmaMac: KI-gebaute Status-Panels für Menüleiste und Desktop auf dem Mac",
+        "meta.desc": "Ein Panel in einem Satz beschreiben: Eine KI schreibt es samt lokalem Datenskript, danach aktualisiert es sich kostenlos und ohne KI. Menüleiste, Desktop-Widgets, Dashboard und Launcher für macOS und Linux (Omarchy).",
+        "nav.skip": "Zum Inhalt springen", "nav.features": "Funktionen", "nav.shots": "Screenshots", "nav.install": "Installation", "nav.phone": "Handy", "nav.compare": "Vergleich",
+        "hero.eyebrow": "macOS · Linux (Omarchy) · kostenlos",
+        "hero.title": "Ein Panel in einem Satz beschreiben. Kostenlos weiterlaufen lassen.",
+        "hero.lead": "Eine KI (Gemini oder Claude) schreibt das Panel <em>und</em> ein kleines lokales Shell- oder Python-Skript für seine Daten. Danach aktualisiert es sich auf deinem Rechner, ohne KI und ohne Tokens: in der Menüleiste, als Desktop-Widget, auf einem Dashboard, neben einem Tastatur-Launcher.",
+        "hero.install": "Installieren", "hero.github": "Quellcode auf GitHub",
+        "hero.name": "<strong>OmaMac</strong> ist die App, <strong>omacove</strong> ihr Repository. Der Name steht für „Omarchy on the Mac“; ein unabhängiges Projekt, nicht mit Omarchy verbunden.",
+        "alt.dashboard": "OmaMac-Dashboard mit Jira-, Atlassian-Status- und Agenten-Limit-Panels",
+        "how.title": "So funktioniert es", "how.sub": "Die KI braucht es nur einmal: wenn ein Panel entsteht oder geändert wird.",
+        "how.1.t": "Sagen, was du willst", "how.1.d": "„Zeig meine offenen Pull-Requests und werde rot, wenn CI fehlschlägt.“ Ein Screenshot oder Entwurf hilft, wenn du einen hast.",
+        "how.2.t": "Die KI schreibt Panel + Skript", "how.2.d": "Eine native oder HTML-Panel-Beschreibung und ein lokales Datenskript, das JSON ausgibt. Die Antwort erscheint live, Änderungen sagst du in normalen Worten.",
+        "how.3.t": "Es läuft lokal", "how.3.d": "Das Skript läuft im eingestellten Takt auf deinem Rechner. Keine KI-Aufrufe, keine Tokens, kein Server dazwischen.",
+        "feat.title": "Funktionen", "feat.sub": "Kleine, fokussierte Panels überall, wo du hinschaust, plus ein Launcher für Apps und Fenster.",
+        "feat.places.t": "Menüleiste, Desktop, Dashboard", "feat.places.d": "Jedes Panel hat drei Schalter: Menüleisten-Eintrag mit Popover, schwebendes Desktop-Widget, Dashboard-Kachel.",
+        "feat.ai.t": "Mit einem Satz gebaut", "feat.ai.d": "Gemini (Antigravity-Login oder API-Schlüssel) oder Claude baut und ändert Panels. Coding-Agents (Claude Code, Codex, Gemini CLI, opencode) können auch im Panel-Ordner arbeiten.",
+        "feat.free.t": "Null Tokens im Betrieb", "feat.free.d": "Panels aktualisieren sich mit ihrem eigenen Shell- oder Python-Skript. <code>omamac check</code> führt eins aus und zeigt eine Vorschau.",
+        "feat.launcher.t": "Launcher (⌥ Leertaste)", "feat.launcher.d": "Ein Feld für Apps, Panels und Fensteranordnungen. Ein Name öffnet, was er nennt; ein Satz geht an einen Agenten.",
+        "feat.vault.t": "Tresor im Schlüsselbund", "feat.vault.d": "Skripte bekommen Tokens und Suchbegriffe als <code>$VARIABLE</code>; die KI sieht nur den Namen.",
+        "feat.share.t": "Teilen und importieren", "feat.share.d": "Panels als <code>.omamac</code>-Datei exportieren, ohne Daten und Geheimnisse. Der Import zeigt jeden Befehl vorher und fügt Panels ausgeschaltet hinzu.",
+        "feat.builtin.t": "Eingebaute Module", "feat.builtin.d": "Jira Quick-Access, Jira-Aktivität, Jira-Woche, Atlassian-Status und Agenten-Limits (Claude Code, Antigravity).",
+        "feat.linux.t": "Linux und Omarchy", "feat.linux.d": "Läuft unter Hyprland mit Waybar: Menüleisten-Einträge werden Waybar-Module, Geheimnisse liegen im Secret Service.",
+        "feat.i18n.t": "Deutsch und Englisch", "feat.i18n.d": "Folgt der Systemsprache, umschaltbar in den Einstellungen. Updates kommen signiert aus den GitHub-Releases.",
+        "shots.title": "Screenshots", "shots.sub": "Zum Vergrößern auf ein Bild klicken.",
+        "alt.panels": "Panel-Ansicht mit Live-Vorschau", "cap.panels": "Panels: Live-Vorschau, Intervall und Aktionen.",
+        "alt.new": "Dialog „Neues Panel“", "cap.new": "Ein neues Panel aus einem Satz.",
+        "alt.launcher": "Launcher", "cap.launcher": "Der Launcher (⌥ Leertaste).",
+        "alt.limits": "Panel Agenten-Limits", "cap.limits": "Agenten-Limits: Sitzung und Woche von Claude Code.",
+        "alt.share": "Panels teilen", "cap.share": "Panels ohne Geheimnisse teilen.",
+        "alt.templates": "Vorlagen", "cap.templates": "Vorlagen als Ausgangspunkt.",
+        "inst.title": "Installation", "inst.sub": "Kostenlos. OmaMac hält sich über signierte GitHub-Releases selbst aktuell.",
+        "inst.mac": "macOS 13 Ventura oder neuer. Oder das DMG aus dem <a href=\"https://github.com/diver80/omacove/releases/latest\" rel=\"noopener\">neuesten Release</a> laden.",
+        "inst.linux": "Installiert nach <code>~/.local/omamac.app</code>, mit dem Befehl <code>omamac</code>. Gemacht für Omarchy (Hyprland + Waybar). Skripte, die macOS-Befehle aufrufen, laufen dort nicht.",
+        "phone.badge": "Vorschau · in Arbeit",
+        "phone.title": "Ein Widget für Desktop und Handy",
+        "phone.sub": "Mit dem Android-Launcher <a href=\"https://github.com/SimonSchubert/omalauncher\" rel=\"noopener\">omalauncher</a> schreibt eine KI Homescreen-Widgets in dessen Sprache OWL. Das Skript eines Panels gibt schon schlichtes JSON aus, also können dieselben Daten ein OWL-Widget speisen. Unten das Starter-Panel „System Pulse“, von Hand umgesetzt. <strong>Noch keine Funktion:</strong> ein <code>omamac export --owl</code> ist in <a href=\"https://github.com/diver80/omacove/issues/5\" rel=\"noopener\">Issue #5</a> geplant.",
+        "phone.left": "OmaMac-Panel (JSON, Auszug)", "phone.right": "omalauncher-Widget (OWL, Auszug)",
+        "phone.note": "Was sich überträgt: Skript und Intervall, Kennzahlen, Zeilen, Statusfarben, Link- und Befehls-Aktionen, deutsche/englische Texte. Was nicht: HTML-Panels, die Menüleiste, eingebaute Module, reine macOS-Befehle und Schlüsselbund-Geheimnisse in Skripten.",
+        "cmp.title": "Im Vergleich", "cmp.sub": "Jedes dieser Werkzeuge ist für etwas anderes gut. Ein kurzer, sachlicher Überblick (Stand Dezember 2026); wenn etwas veraltet ist, bitte ein Issue aufmachen.",
+        "cmp.h.what": "Was es ist", "cmp.h.where": "Wo Widgets leben", "cmp.h.how": "Wie Widgets entstehen", "cmp.h.price": "Preis / Quellcode",
+        "cmp.oma.what": "KI-gebaute Status-Panels + Launcher", "cmp.oma.where": "Menüleiste, Desktop, Dashboard; Waybar unter Linux", "cmp.oma.how": "Ein Satz → KI schreibt Panel + lokales Skript (Gemini oder Claude)", "cmp.oma.price": "Kostenlos, Quellcode auf GitHub; macOS + Linux",
+        "cmp.wish.what": "Menüleisten-App für KI-gebaute Widgets", "cmp.wish.where": "Menüleiste", "cmp.wish.how": "Ein Wunsch in normalen Worten → das eigene ChatGPT- oder Claude-Konto baut ihn", "cmp.wish.price": "Einmalkauf; Closed Source; macOS 13+",
+        "cmp.ueb.what": "Desktop-Widgets", "cmp.ueb.where": "Desktop", "cmp.ueb.how": "Von Hand geschriebenes JSX/HTML/CSS mit Shell-Befehl", "cmp.ueb.price": "Kostenlos, Open Source (GPL-3.0); macOS",
+        "cmp.swift.what": "Menüleisten-Plugins (BitBar-kompatibel)", "cmp.swift.where": "Menüleiste", "cmp.swift.how": "Von Hand geschriebene Skripte in beliebiger Sprache, die ein Textformat ausgeben", "cmp.swift.price": "Kostenlos, Open Source (MIT); macOS",
+        "cmp.ray.what": "Launcher mit Erweiterungen und KI", "cmp.ray.where": "Launcher-Fenster, Menüleisten-Befehle", "cmp.ray.how": "Erweiterungen in React/TypeScript, großer Store", "cmp.ray.price": "Kern kostenlos, Pro (KI) kostenpflichtig; Closed Source",
+        "cmp.side.what": "Dock-Ersatz am Bildschirmrand", "cmp.side.where": "Seitenleiste mit Widgets, Vorschauen, Startmenü", "cmp.side.how": "Eingebaute Widgets", "cmp.side.price": "Kostenpflichtige Lizenz (Testphase); Closed Source; macOS 13+",
+        "faq.1.q": "Nutzt OmaMac ständig KI?", "faq.1.a": "Nein. Die KI wird genutzt, wenn du ein Panel erstellst oder änderst. Danach aktualisiert das eigene Skript des Panels es lokal, das kostet keine Tokens.",
+        "faq.2.q": "Welche KI brauche ich?", "faq.2.a": "Gemini über einen Antigravity-Login oder API-Schlüssel, oder Claude. Coding-Agents wie Claude Code, Codex, Gemini CLI oder opencode können Panels auch im Panel-Ordner schreiben.",
+        "faq.3.q": "Sieht die KI meine Tokens und Passwörter?", "faq.3.a": "Nein. Geheimnisse liegen im macOS-Schlüsselbund (unter Linux im Secret Service) und erreichen Skripte als $VARIABLE. Die KI sieht nur den Namen; Exporte lassen Geheimnisse weg.",
+        "faq.4.q": "Ist ein Skript, das die KI geschrieben hat, sicher?", "faq.4.a": "Das entscheidest du. Befehle, die außerhalb von OmaMac geschrieben wurden, und importierte Panels laufen erst nach deiner Freigabe, und jeder Import zeigt seinen Befehl vorher.",
+        "faq.5.q": "OmaMac oder omacove?", "faq.5.a": "OmaMac ist die App, omacove das GitHub-Repository. Homebrew installiert sie als diver80/tap/omamac.",
+        "faq.6.q": "Läuft es unter Linux oder Windows?", "faq.6.a": "Linux, gemacht für Omarchy (Hyprland + Waybar), wird unterstützt. Windows-Builds gibt es, sie sind aber experimentell; AppleScript und macOS-Terminals funktionieren dort nicht.",
+        "faq.7.q": "Kann ich meine Panels auf dem Handy nutzen?", "faq.7.a": "Noch nicht. Ein Export zu den OWL-Widgets von omalauncher wird untersucht; siehe den Abschnitt oben und Issue #5.",
+        "faq.8.q": "Verfolgt mich diese Seite?", "faq.8.a": "Nein. Keine Analyse, keine Cookies, keine externen Schriften oder Skripte. Nur deine Wahl von Farbschema und Sprache bleibt im lokalen Speicher deines Browsers.",
+        "foot.omarchy": "Nicht mit Omarchy oder omalauncher verbunden.",
+        "btn.copy": "Kopieren", "btn.copied": "Kopiert"
+      }
+    };
+
+    const pageLang = document.documentElement.lang === "de" ? "de" : "en";
+    let currentLang = pageLang;
+    function applyLang(lang) {
+      currentLang = lang === "de" ? "de" : "en";
+      const dict = i18n[currentLang];
+      document.documentElement.lang = currentLang;
+      document.querySelectorAll("[data-i18n]").forEach((el) => { const k = el.getAttribute("data-i18n"); if (dict[k]) el.textContent = dict[k]; });
+      document.querySelectorAll("[data-i18n-html]").forEach((el) => { const k = el.getAttribute("data-i18n-html"); if (dict[k]) el.innerHTML = dict[k]; });
+      document.querySelectorAll("[data-i18n-content]").forEach((el) => { const k = el.getAttribute("data-i18n-content"); if (dict[k]) el.setAttribute("content", dict[k]); });
+      document.querySelectorAll("[data-i18n-alt]").forEach((el) => { const k = el.getAttribute("data-i18n-alt"); if (dict[k]) el.setAttribute("alt", dict[k]); });
+      document.getElementById("btn-en").classList.toggle("active", currentLang === "en");
+      document.getElementById("btn-de").classList.toggle("active", currentLang === "de");
+    }
+
+    function applyTheme(theme) {
+      const t = theme === "light" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", t);
+      document.getElementById("theme-dark").classList.toggle("active", t === "dark");
+      document.getElementById("theme-light").classList.toggle("active", t === "light");
+    }
+
+    // Each language has a page of its own; the links also work without this script.
+    ["en", "de"].forEach((lang) => {
+      document.getElementById("btn-" + lang).addEventListener("click", (e) => {
+        e.currentTarget.hash = location.hash;
+      });
+    });
+    ["dark", "light"].forEach((t) => {
+      document.getElementById("theme-" + t).addEventListener("click", () => {
+        applyTheme(t);
+        try { localStorage.setItem("omamac_theme", t); } catch (_) {}
+      });
+    });
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-tab");
+        document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.getAttribute("data-panel") === id));
+      });
+    });
+
+    document.querySelectorAll(".copy").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const target = document.getElementById(btn.getAttribute("data-copy"));
+        if (!target) return;
+        try {
+          await navigator.clipboard.writeText(target.textContent.trim());
+          const dict = i18n[currentLang];
+          btn.textContent = dict["btn.copied"];
+          setTimeout(() => { btn.textContent = dict["btn.copy"]; }, 1600);
+        } catch (_) {}
+      });
+    });
+
+    const lb = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lightbox-img");
+    document.querySelectorAll("img[data-full]").forEach((el) => {
+      el.addEventListener("click", () => { lbImg.src = el.currentSrc || el.src; lb.classList.add("open"); lb.setAttribute("aria-hidden", "false"); });
+    });
+    const closeLb = () => { lb.classList.remove("open"); lb.setAttribute("aria-hidden", "true"); };
+    lb.addEventListener("click", closeLb);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLb(); });
+
+    let savedTheme = null;
+    try { savedTheme = localStorage.getItem("omamac_theme"); } catch (_) {}
+    applyTheme(savedTheme || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
+
+    applyLang(pageLang);
+  </script>
+</body>
+</html>

@@ -1,5 +1,14 @@
 # OmaMac
 
+[![Latest release](https://img.shields.io/github/v/release/diver80/omacove?sort=semver&label=release)](https://github.com/diver80/omacove/releases/latest)
+[![Homebrew cask](https://img.shields.io/badge/brew-diver80%2Ftap%2Fomamac-orange)](https://github.com/diver80/homebrew-tap)
+![Platforms](https://img.shields.io/badge/platform-macOS%2013%2B%20%7C%20Linux%20(Omarchy)-blue)
+[![Website](https://img.shields.io/badge/website-diver80.github.io%2Fomacove-7aa2f7)](https://diver80.github.io/omacove/)
+
+**Website:** [diver80.github.io/omacove](https://diver80.github.io/omacove/) ([Deutsch](https://diver80.github.io/omacove/de/))
+
+> **Names:** **OmaMac** is the app (and its command `omamac`, its Homebrew cask `diver80/tap/omamac`); **omacove** is this repository. Everything below says OmaMac.
+
 Status panels for the macOS menu bar and desktop, built by an AI from a single sentence, plus a keyboard launcher for apps and windows – inspired by Omarchy, written natively in Go with [`mygo`](https://github.com/egoist/mygo).
 
 The name is short for **Omarchy on the Mac**: [Omarchy](https://omarchy.org) is DHH's opinionated Arch Linux + Hyprland setup, whose keyboard-first launcher and status bar inspired OmaMac. OmaMac is an independent project, not affiliated with Omarchy, and brings that idea to macOS without replacing the macOS desktop.
@@ -40,14 +49,14 @@ The interface is available in English and German: it follows the macOS language,
 brew install --cask diver80/tap/omamac
 ```
 
-OmaMac then keeps itself up to date (signed updates from the [GitHub releases](https://github.com/diver80/omamac/releases)).
+OmaMac then keeps itself up to date (signed updates from the [GitHub releases](https://github.com/diver80/omacove/releases)).
 
 ### Linux (Omarchy)
 
 OmaMac runs on Linux too, made for [Omarchy](https://omarchy.org) (Hyprland and Waybar):
 
 ```bash
-curl -fsSL https://github.com/diver80/omamac/releases/latest/download/install.sh | sh   # ~/.local/omamac.app and the omamac command
+curl -fsSL https://github.com/diver80/omacove/releases/latest/download/install.sh | sh   # ~/.local/omamac.app and the omamac command
 ```
 
 Waybar's tray shows an item's icon but not its text, so OmaMac's menu bar items become Waybar modules instead. OmaMac adds them to the Waybar configuration as it starts (backed up first; Settings › Waybar or `omamac waybar uninstall` takes them out again, `omamac waybar install` puts them back):
@@ -64,6 +73,16 @@ On Linux:
 - The window layouts of the launcher are macOS-only; Hyprland tiles windows itself.
 - Panels whose scripts call macOS commands keep failing there.
 
+## Compared with alternatives
+
+- [Wishbar](https://wishbar.app/): also builds menu bar widgets from a wish with your own ChatGPT or Claude account; paid once, closed source, menu bar only.
+- [Übersicht](https://tracesof.net/uebersicht/): desktop widgets in hand-written JSX/HTML/CSS with a shell command; free, GPL-3.0, no menu bar, no AI.
+- [SwiftBar](https://swiftbar.app/): menu bar plugins as hand-written scripts (BitBar format); free, MIT, no AI.
+- [Raycast](https://www.raycast.com/): a launcher with a large extension store (React/TypeScript) and paid AI; closed source.
+- [Sidebar](https://sidebarapp.net/): a Dock replacement on the screen edge with built-in widgets; paid, closed source.
+
+OmaMac sits between them: an AI writes the panel and its local script once, then it refreshes without AI in the menu bar, on the desktop and on a dashboard, on macOS and Linux. The [website](https://diver80.github.io/omacove/#compare) has the table.
+
 ## Development
 
 ```bash
@@ -75,11 +94,13 @@ go tool mygo build -platform darwin/universal         # OmaMac.app + DMG in buil
 ./scripts/build.sh mac linux                          # only some platforms; -t runs the tests first, -o sets the output folder, -h explains
 ```
 
+The website lives in `docs/` (GitHub Pages, no build step). Edit `docs/index.html` – English texts in the page, German ones in its `i18n.de` dictionary – then run `go run ./scripts/sitegen` to write `docs/de/index.html`; `go test ./scripts/sitegen` fails while it is out of date.
+
 `build.sh` publishes nothing. MyGo needs no cgo, so the Linux and Windows apps cross-compile on the Mac. They get a .deb, a .tar.gz with `install.sh` and a PKGBUILD, or an `OmaMac.exe` (plus an installer when NSIS is installed: `brew install makensis`). Linux is covered above; on Windows, what relies on AppleScript or the macOS terminals does not work yet.
 
 ## Release
 
 1. Bump `version` in `mygo.json` and add a `## <version>` section to `CHANGELOG.md` (it becomes the release notes in the update dialog).
-2. Commit, then run `./scripts/release.sh`: it tests, tags, builds, uploads the release to `diver80/omamac`, publishes it and updates the cask in `diver80/homebrew-tap`.
+2. Commit, then run `./scripts/release.sh`: it tests, tags, builds, uploads the release to `diver80/omamac` (the repository's former name, which GitHub redirects to omacove), publishes it and updates the cask in `diver80/homebrew-tap`.
 
 The secret update signing key lives at `~/Library/Application Support/mygo/update-keys/mygo-update.key` (or `MYGO_UPDATER_PRIVATE_KEY`). **Never put it in the repo, and keep a safe backup** – without it, installed apps can no longer accept updates.
