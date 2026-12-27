@@ -606,14 +606,14 @@ func (a *App) panelStatusLine(p *PanelSpec) (status, text string) {
 	return p.Status, panelStatusText(p)
 }
 
-// renderReviewBox shows the commands of a panel written outside OmaMac (by a coding agent,
-// say) until the user allows them.
+// renderReviewBox shows the new or changed commands of a panel – written outside OmaMac (by
+// a coding agent, say) or by OmaMac's AI – until the user allows them.
 func (a *App) renderReviewBox(c *ui.Context, p *PanelSpec) {
 	t := c.Theme()
 	ui.Column(c.Key("review-"+p.ID)).FillWidth().Padding(12, 14).Radius(10).Border(1, t.Warning).
 		Background(t.Warning.Alpha(0.08)).Gap(8).Children(func() {
 		ui.Text(c, T("Befehl prüfen")).FontSize(13).Bold()
-		ui.Text(c, T("Dieses Panel kommt von außerhalb von OmaMac, z. B. von einem Coding-Agenten. Seine Befehle laufen erst, wenn du sie freigibst.")).
+		ui.Text(c, T("Die Befehle dieses Panels sind neu oder geändert – von der KI oder von außerhalb von OmaMac, z. B. von einem Coding-Agenten. Sie laufen erst, wenn du sie freigibst.")).
 			FontSize(11.5).TextColor(t.TextMuted).FillWidth()
 		ui.Scroll(c).FillWidth().MaxHeight(150).Children(func() {
 			ui.Column(c).FillWidth().Padding(8, 10).Radius(6).Background(t.Background).Gap(6).Children(func() {
@@ -627,7 +627,7 @@ func (a *App) renderReviewBox(c *ui.Context, p *PanelSpec) {
 				}
 			})
 		})
-		if vars := panelVariables(p); len(vars) > 0 {
+		if vars := commandVariables(p); len(vars) > 0 { // the only ones its commands get
 			ui.Text(c, T("Nutzt: ")+"$"+strings.Join(vars, ", $")).FontSize(11).TextColor(t.TextMuted).FillWidth()
 		}
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
@@ -700,8 +700,7 @@ func (a *App) restorePromptSnapshot(p *PanelSpec, step PromptStep) {
 	if p == nil || step.Snapshot == nil {
 		return
 	}
-	p.RestoreSnapshot(step.Snapshot)
-	a.approved.allow(p)
+	p.RestoreSnapshot(step.Snapshot) // an AI-written command: runs if allowed, else waits
 	_ = SavePanel(a.Config.PanelsDir, p)
 	if rt, ok := a.runtimes[p.ID]; ok && rt.flyout != nil && !rt.flyout.IsDestroyed() {
 		rt.flyout.Destroy()

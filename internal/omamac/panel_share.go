@@ -124,12 +124,26 @@ func CheckForSharing(p *PanelSpec, env []string, withHistory bool) ShareCheck {
 
 // panelVariables lists the $VARIABLES a panel's command, HTML and actions use.
 func panelVariables(p *PanelSpec) []string {
-	seen := map[string]bool{}
-	var out []string
 	texts := []string{p.Command, p.HTML}
 	for _, a := range p.Actions {
 		texts = append(texts, a.Command, a.URL)
 	}
+	return referencedVariables(texts)
+}
+
+// commandVariables lists the $VARIABLES a panel's command and its actions' commands use:
+// what the user allowed with them (commandFingerprint), so the only ones they get.
+func commandVariables(p *PanelSpec) []string {
+	texts := []string{p.Command}
+	for _, a := range p.Actions {
+		texts = append(texts, a.Command)
+	}
+	return referencedVariables(texts)
+}
+
+func referencedVariables(texts []string) []string {
+	seen := map[string]bool{}
+	var out []string
 	for _, t := range texts {
 		for _, re := range varRefRes {
 			for _, m := range re.FindAllStringSubmatch(t, -1) {

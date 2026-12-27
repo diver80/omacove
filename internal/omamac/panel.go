@@ -227,6 +227,12 @@ func (p *PanelSpec) Normalize() {
 // It verifies required Homebrew dependencies (`requires_brew`), runs a live data refresh,
 // and validates that the widget/app/panel layout has valid metrics/rows or HTML.
 func (p *PanelSpec) CheckPanelSpec(ctx context.Context, extraEnv ...string) ([]string, error) {
+	return p.checkPanel(ctx, true, extraEnv)
+}
+
+// checkPanel is CheckPanelSpec; without run it checks the layout only and runs nothing –
+// for a command the user has not allowed yet.
+func (p *PanelSpec) checkPanel(ctx context.Context, run bool, extraEnv []string) ([]string, error) {
 	p.Normalize()
 	var notes []string
 
@@ -242,7 +248,11 @@ func (p *PanelSpec) CheckPanelSpec(ctx context.Context, extraEnv ...string) ([]s
 		}
 	}
 
-	if err := p.RunDataRefresh(ctx, extraEnv...); err != nil {
+	if !run {
+		if strings.TrimSpace(p.Command) != "" {
+			notes = append(notes, "command not run: it waits for the user's approval")
+		}
+	} else if err := p.RunDataRefresh(ctx, extraEnv...); err != nil {
 		return notes, fmt.Errorf("command execution failed: %w", err)
 	}
 

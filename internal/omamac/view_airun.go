@@ -508,6 +508,16 @@ func (a *App) renderAIResultPanel(c *ui.Context, key string, p aiResultPanel) {
 		if p.command != "" {
 			label(T("BEFEHL"))
 			code(p.command)
+		}
+		if panel := a.findPanel(p.id); panel != nil && a.isHeld(panel) {
+			// the AI's new or changed commands have not run: the user reads them here first
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, T("Der Befehl läuft erst nach deiner Freigabe.")).FontSize(12).TextColor(t.Warning).Grow(1).MinWidth(0)
+				if ui.PrimaryButton(c.Key(key+"-allow"), T("Freigeben")).Tooltip(T("Der Befehl läuft ab jetzt bei jeder Aktualisierung")).Clicked() {
+					a.allowPanel(panel)
+				}
+			})
+		} else if p.command != "" {
 			label(T("ERSTER ABRUF"))
 			bg, fg := statusColors(t, p.status)
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {

@@ -21,8 +21,10 @@ import (
 // Coding agents write panels straight into the panels folder. OmaMac watches it: a new
 // file arrives as a panel switched off, a changed one replaces its panel. A command nobody
 // has allowed yet – new, or changed outside OmaMac – does not run until the user allows it
-// in the main window, where it is shown. What OmaMac writes itself (and what the user made
-// in OmaMac: with its AI, from a template or an import) needs no approval.
+// in the main window, where it is shown. The same holds for a command OmaMac's own AI wrote
+// or changed: a prompt can carry someone else's text (a web page, a mail, a ticket). What
+// the user typed or saw before taking it (the command dialog, a template, an import) needs
+// no approval.
 
 // ownWrites remembers what SavePanel wrote, so the watch can tell OmaMac's own changes.
 var ownWrites = struct {
@@ -162,6 +164,14 @@ func (ap *approvals) forget(id string) {
 
 // isHeld reports whether p waits for the user to allow its commands.
 func (a *App) isHeld(p *PanelSpec) bool { return !a.approved.allowed(p) }
+
+// checkAIPanel checks a panel the AI created or changed. Its command runs – with only the
+// variables it names – when the user already allowed exactly this command; a new or changed
+// one does not run before the user's OK (renderReviewBox, the AI run's result).
+func (a *App) checkAIPanel(ctx context.Context, p *PanelSpec) error {
+	_, err := p.checkPanel(ctx, !a.isHeld(p), a.panelEnvFor(p))
+	return err
+}
 
 // allowPanel is the user's OK in the review box: the commands run from now on.
 func (a *App) allowPanel(p *PanelSpec) {

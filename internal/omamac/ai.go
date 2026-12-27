@@ -205,21 +205,29 @@ func antigravityArgs(model, prompt string) []string {
 	return append(args, "-p", prompt)
 }
 
-// credentials returns what panel commands get as environment variables – the
-// vault's entries and the Jira instances' credentials – and the catalog of their
-// names for the AI prompt. Vault entries win over Jira ones of the same name.
-func (e *AIEngine) credentials() (catalog string, env []string) {
-	return credentialCatalogText(e.Vault, e.Jira), panelEnv(e.Vault, e.Jira)
+// credentialCatalog is the catalog of the variable names panel commands can use – the
+// vault's entries and the Jira instances' credentials – for the AI prompt. Never values.
+func (e *AIEngine) credentialCatalog() string {
+	return credentialCatalogText(e.Vault, e.Jira)
 }
 
 // PanelEnv is the environment panel commands get: Jira instances, then the vault.
 func (a *App) PanelEnv() []string { return panelEnv(a.Vault, a.Jira) }
 
-// panelEnv is the environment added to every panel command and action.
+// panelEnv is every variable panel commands can get. A panel's command gets only the
+// ones it names (panelEnvFor), never all of them.
 func panelEnv(v *Vault, j *JiraModuleState) []string {
 	env := append(j.CredentialEnv(), v.EnvSlice()...) // later duplicates win: the vault overrides
 	setLogSecrets(env)                                // the log and the run list show these values as $NAME
 	return env
+}
+
+// panelEnvFor is the environment added to p's command and actions: only the vault and
+// Jira variables their commands reference ($NAME, ${NAME}, os.environ["NAME"],
+// getenv("NAME")) – the commands the user allowed. A script that reads its environment
+// some other way gets none of them.
+func (a *App) panelEnvFor(p *PanelSpec) []string {
+	return onlyVariables(panelEnv(a.Vault, a.Jira), commandVariables(p))
 }
 
 // credentialCatalogText lists the variable names and descriptions for the AI.
@@ -515,14 +523,14 @@ func (e *AIEngine) GeneratePanels(ctx context.Context, userPrompt string, reques
 		count = 2
 	}
 
-	vaultCatalog, vaultEnv := e.credentials()
+	vaultCatalog := e.credentialCatalog()
 
 	sysPrompt := fmt.Sprintf(`You are the OmaMac Status Panel Generator for macOS (Omarchy-inspired desktop environment).
 Generate a JSON array of %d macOS status panel object(s) for the following user request:
 USER PROMPT: %q
 PANEL TYPE PREFERENCE: %q ("native" = GPU mygo/ui declarative metrics/rows/actions, "html" = self-contained dark glass HTML/CSS/JS micro-panel, "both" = generate both "native" and "html" panels).
 
-AVAILABLE CENTRAL VAULT CREDENTIALS (injected automatically as environment variables into "command" at runtime; reference them as $VAR_NAME, never hardcode secrets):
+AVAILABLE CENTRAL VAULT CREDENTIALS (injected as environment variables into "command" at runtime – only those the command references literally as $VAR_NAME; never hardcode secrets):
 %s
 
 Return ONLY a valid JSON array of PanelSpec objects matching this exact schema (no markdown explanation outside JSON):
@@ -584,10 +592,8 @@ Return ONLY a valid JSON array of PanelSpec objects matching this exact schema (
 			p.Enabled = true
 			p.Normalize()
 			p.ID = fmt.Sprintf("%s-%d", Slugify(p.Title), time.Now().Unix()%10000+int64(i))
-			if strings.TrimSpace(p.Command) != "" {
-				progressStep(ctx, T("Führe den Befehl von „%s“ zum ersten Mal aus …"), p.Title)
-			}
-			_ = p.RunDataRefresh(ctx, vaultEnv...)
+			// The AI's command does not run here: like any new command it waits for the
+			// user's OK (panel_watch.go) – a prompt can carry someone else's text.
 			p.PromptHistory = []PromptStep{
 				{
 					Step:      1,
@@ -607,14 +613,14 @@ Return ONLY a valid JSON array of PanelSpec objects matching this exact schema (
 
 // RefinePanel executes Prompt 2 (or 3+): takes an existing PanelSpec and applies a natural-language refinement prompt.
 func (e *AIEngine) RefinePanel(ctx context.Context, existing *PanelSpec, refinePrompt string, images ...AIImage) (*PanelSpec, string, error) {
-	vaultCatalog, vaultEnv := e.credentials()
+	vaultCatalog := e.credentialCatalog()
 
 	currentJSON, _ := json.MarshalIndent(existing, "", "  ")
 	sysPrompt := fmt.Sprintf(`You are the OmaMac 2-Prompt Status Panel Refiner for macOS.
 Here is the current PanelSpec JSON:
 %s
 
-AVAILABLE CENTRAL VAULT CREDENTIALS (injected automatically as environment variables into "command" at runtime; reference them as $VAR_NAME):
+AVAILABLE CENTRAL VAULT CREDENTIALS (injected as environment variables into "command" at runtime – only those the command references literally as $VAR_NAME):
 %s
 
 Apply the user's refinement instruction to this panel:
@@ -644,11 +650,7 @@ Return ONLY the updated single JSON object (no markdown commentary outside JSON)
 		if updated.Type == PanelTypeHTML && strings.TrimSpace(updated.HTML) == "" {
 			updated.HTML = synthesizeHTMLForPanel(updated)
 		}
-		updated.Normalize()
-		if strings.TrimSpace(updated.Command) != "" {
-			progressStep(ctx, "%s", T("Führe den geänderten Befehl aus …"))
-		}
-		_ = updated.RunDataRefresh(ctx, vaultEnv...)
+		updated.Normalize() // a changed command runs once allowed (App.checkAIPanel), not here
 		hist := append([]PromptStep(nil), existing.PromptHistory...)
 		if len(hist) > 0 && hist[len(hist)-1].Snapshot == nil {
 			hist[len(hist)-1].Snapshot = existing.Snapshot()

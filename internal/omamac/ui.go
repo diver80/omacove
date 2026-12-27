@@ -895,7 +895,7 @@ func (a *App) refreshPanelData(ctx context.Context, p *PanelSpec) {
 		if a.isHeld(p) {
 			return // its command waits for the user's OK (panel_watch.go)
 		}
-		_ = p.RunDataRefresh(ctx, panelEnv(a.Vault, a.Jira)...)
+		_ = p.RunDataRefresh(ctx, a.panelEnvFor(p)...)
 	}
 }
 
@@ -1021,8 +1021,6 @@ func (a *App) triggerPrompt1Create() {
 	asWidget := a.createPlaceIdx == 1
 	count := a.prompt1CountIdx + 1
 
-	vaultEnv := panelEnv(a.Vault, a.Jira)
-
 	imagePaths := append([]string(nil), a.createImages...)
 	a.lastAIRetry = func() {
 		a.prompt1Text = prompt
@@ -1050,7 +1048,7 @@ func (a *App) triggerPrompt1Create() {
 				p.PinnedFloating = true
 			}
 			progressStep(ctx, T("Prüfe „%s“ …"), p.Title)
-			_, checks[i] = p.CheckPanelSpec(ctx, vaultEnv...)
+			checks[i] = a.checkAIPanel(ctx, p) // a new command runs only after the user's OK
 		}
 		a.updateUI(func() {
 			a.busy = false
@@ -1067,7 +1065,6 @@ func (a *App) triggerPrompt1Create() {
 			run.setResult(T("erstellt"), created, checks)
 			a.createImages = nil
 			for _, p := range created {
-				a.approved.allow(p) // made in OmaMac, its command shown in the result
 				_ = SavePanel(a.Config.PanelsDir, p)
 				a.panels = append(a.panels, p)
 			}
@@ -1094,7 +1091,6 @@ func (a *App) triggerPrompt2Refine(panelID, refinePrompt string) {
 	if target == nil || target.IsBuiltin || refinePrompt == "" || a.busy {
 		return
 	}
-	vaultEnv := panelEnv(a.Vault, a.Jira)
 
 	imagePaths := append([]string(nil), a.refineImages...)
 	a.lastAIRetry = func() {
@@ -1118,7 +1114,7 @@ func (a *App) triggerPrompt2Refine(panelID, refinePrompt string) {
 		var checkErr error
 		if updated != nil {
 			progressStep(ctx, T("Prüfe „%s“ …"), updated.Title)
-			_, checkErr = updated.CheckPanelSpec(ctx, vaultEnv...)
+			checkErr = a.checkAIPanel(ctx, updated) // runs only if the command is unchanged
 		}
 		a.updateUI(func() {
 			a.busy = false
@@ -1144,8 +1140,7 @@ func (a *App) triggerPrompt2Refine(panelID, refinePrompt string) {
 			if !replaced {
 				return // the panel was deleted while the AI was working: don't bring it back
 			}
-			a.approved.allow(updated)
-			_ = SavePanel(a.Config.PanelsDir, updated)
+			_ = SavePanel(a.Config.PanelsDir, updated) // a changed command waits for the user's OK
 			a.selectPanel(updated.ID)
 			if rt, ok := a.runtimes[updated.ID]; ok && rt.flyout != nil && !rt.flyout.IsDestroyed() {
 				rt.flyout.Destroy()

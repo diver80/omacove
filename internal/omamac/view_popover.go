@@ -143,7 +143,7 @@ func (a *App) runPanelAction(p *PanelSpec, act PanelAction) {
 	}
 	if act.Command != "" {
 		logf("panel", "%s: action %q", p.ID, act.Label)
-		env := panelEnv(a.Vault, a.Jira)
+		env := a.panelEnvFor(p) // only the variables its commands name
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
 			defer cancel()
