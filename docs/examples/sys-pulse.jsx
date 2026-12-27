@@ -59,7 +59,7 @@ export const render = ({ output }) => {
     <div>
       <header>
         <span>⚡</span>
-        <div><h3>System Pulse</h3><small>CPU, memory and storage</small></div>
+        <div><h3>System Pulse</h3><small>Load, disk and uptime</small></div>
         <small style={{ color: tone(p.status) }}>{p.badge_text ?? "…"}</small>
       </header>
       <div className="grid">

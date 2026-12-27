@@ -119,7 +119,10 @@
 
     .shots { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
     figure { margin: 0; }
-    figure img { border-radius: 10px; border: 1px solid var(--border); cursor: zoom-in; background: var(--surface); }
+    figure img { border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
+    .zoom { display: block; width: 100%; padding: 0; margin: 0; border: 0; background: none; color: inherit; cursor: zoom-in; border-radius: 10px; }
+    .zoom img { display: block; width: 100%; height: auto; }
+    .zoom:focus-visible, #lightbox-close:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
     figcaption { color: var(--muted); font-size: .88rem; margin-top: 8px; }
 
     .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
@@ -154,6 +157,7 @@
     #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; place-items: center; z-index: 50; padding: 20px; cursor: zoom-out; }
     #lightbox.open { display: grid; }
     #lightbox img { max-height: 92vh; border-radius: 8px; }
+    #lightbox-close { position: absolute; top: 14px; right: 14px; font: inherit; font-size: 22px; line-height: 1; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,.4); background: rgba(0,0,0,.6); color: #fff; cursor: pointer; }
     @media (max-width: 760px) { .nav-links { display: none; } .side { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -195,7 +199,7 @@
         <div class="hero-cmd"><code id="cmd-hero">brew install --cask diver80/tap/omacove</code><button class="copy" type="button" data-copy="cmd-hero" data-i18n="btn.copy">Copy</button></div>
         <p class="note" data-i18n-html="hero.release">OmaCove 2.0 is about to be released; the cask above arrives with it. Until then the tap installs 1.16 as <code>diver80/tap/omamac</code>.</p>
         <p class="note" data-i18n-html="hero.name"><strong>OmaCove</strong> (formerly OmaMac) is short for “Omarchy on the Mac”. It is an independent project, not affiliated with Omarchy.</p>
-        <div class="hero-shot"><img src="omacove-screenshots/16-dashboard.png" width="2640" height="1800" alt="OmaCove dashboard with agent limits, Atlassian status and Jira widgets" data-i18n-alt="alt.dashboard" data-full></div>
+        <div class="hero-shot"><button type="button" class="zoom" aria-haspopup="dialog"><img src="omacove-screenshots/16-dashboard.png" width="2640" height="1800" alt="OmaCove dashboard with agent limits, Atlassian status and Jira widgets" data-i18n-alt="alt.dashboard"></button></div>
       </div>
     </section>
 
@@ -214,21 +218,21 @@
     <section id="features" class="alt">
       <div class="container">
         <h2 data-i18n="feat.title">Features</h2>
-        <p class="sub" data-i18n="feat.sub">One widget file feeds the sidebar, the desktop, the menu bar and the dashboard. Four labelled switches per widget: Side, Desktop, Menu, Dash.</p>
+        <p class="sub" data-i18n="feat.sub">One widget file feeds the sidebar, the desktop, the menu bar and the dashboard (sidebar and desktop on macOS). Four labelled switches per widget: Side, Desktop, Menu, Dash.</p>
         <div class="grid">
           <div class="card"><div class="ico">⚛</div><h3 data-i18n="feat.jsx.t">Widgets are JSX files</h3><p data-i18n-html="feat.jsx.d">Übersicht’s format: <code>command</code>, <code>refreshFrequency</code>, <code>render</code>, <code>className</code>, <code>updateState</code>, <code>init</code>. OmaCove adds <code>meta</code>, <code>menubar</code> and <code>status</code>. React hooks work (Preact).</p></div>
-          <div class="card"><div class="ico">▕</div><h3 data-i18n="feat.side.t">Sidebar at the screen edge</h3><p data-i18n-html="feat.side.d">Rest the pointer at the right edge and an icon strip fades in, with each widget’s menu bar text and a dot when it warns. Or keep it pinned, or call it with <code>⌃⌥W</code>. A click opens the widget next to it.</p></div>
-          <div class="card"><div class="ico">▢</div><h3 data-i18n="feat.desk.t">On the desktop</h3><p data-i18n="feat.desk.d">Widgets sit on a transparent layer below your windows, on every Space. Hold ⌥ to drag one; OmaCove remembers where.</p></div>
+          <div class="card"><div class="ico">▕</div><h3 data-i18n="feat.side.t">Sidebar at the screen edge (macOS)</h3><p data-i18n-html="feat.side.d">Rest the pointer at the right edge and an icon strip fades in, with each widget’s menu bar text and a dot when it warns. Or keep it pinned, or call it with <code>⌃⌥W</code>. A click opens the widget next to it.</p></div>
+          <div class="card"><div class="ico">▢</div><h3 data-i18n="feat.desk.t">On the desktop (macOS)</h3><p data-i18n="feat.desk.d">Widgets sit on a transparent layer below your windows, on every Space. Hold ⌥ to drag one; OmaCove remembers where.</p></div>
           <div class="card"><div class="ico">▤</div><h3 data-i18n="feat.menu.t">Menu bar and dashboard</h3><p data-i18n="feat.menu.d">A widget can show its own text in the menu bar, with a popover. The dashboard shows widgets as tiles; “Full screen” puts it on a Space of its own.</p></div>
           <div class="card"><div class="ico">◐</div><h3 data-i18n="feat.themes.t">Themes</h3><p data-i18n-html="feat.themes.d">Widgets use CSS variables (<code>var(--bg)</code>, <code>var(--accent)</code> …) and follow the palette chosen in Settings: Tokyo Night, Catppuccin, Gruvbox, Nord, Everforest, Kanagawa, Rosé Pine … On Omarchy, its current theme.</p></div>
           <div class="card"><div class="ico">✦</div><h3 data-i18n="feat.ai.t">From one sentence, no AI at runtime</h3><p data-i18n="feat.ai.d">“+ New widget” takes a sentence and screenshots or mockups (⌘V or drag &amp; drop). Gemini (Antigravity login or API key) or Claude writes it; changes work the same way, and the history restores earlier versions.</p></div>
           <div class="card"><div class="ico">⌥</div><h3 data-i18n="feat.launcher.t">Launcher (⌥ Space)</h3><p data-i18n="feat.launcher.d">One field for apps, widgets and window layouts. A name opens what it names; a sentence goes to OmaCove’s AI or a coding agent (Claude Code, Codex, Gemini CLI, Antigravity, opencode) that works in the widget folder.</p></div>
-          <div class="card"><div class="ico">✓</div><h3 data-i18n="feat.check.t">Made for coding agents</h3><p data-i18n-html="feat.check.d"><code>AGENTS.md</code> in the widget folder explains the format. <code>omacove check &lt;id&gt;.jsx</code> compiles, runs and renders a widget. Code written outside OmaCove runs only after you allow it.</p></div>
+          <div class="card"><div class="ico">✓</div><h3 data-i18n="feat.check.t">Made for coding agents</h3><p data-i18n-html="feat.check.d"><code>AGENTS.md</code> in the widget folder explains the format. <code>omacove check &lt;id&gt;.jsx</code> (on Linux <code>omamac check</code>) compiles, runs and renders a widget. Code written outside OmaCove runs only after you allow it.</p></div>
           <div class="card"><div class="ico">⇄</div><h3 data-i18n="feat.share.t">Gallery and sharing</h3><p data-i18n-html="feat.share.d">Ready-made widgets (system, clock, weather, battery, focus timer) with one click. Share widgets as an <code>.omacove</code> file or via the clipboard, without secrets; a pasted <code>.jsx</code> imports too.</p></div>
           <div class="card"><div class="ico">🔑</div><h3 data-i18n="feat.vault.t">Vault in the Keychain</h3><p data-i18n-html="feat.vault.d">Widgets get tokens and search terms as <code>$VARIABLE</code>; the AI only ever sees the name. Jira instances add their URL, e-mail and token automatically.</p></div>
           <div class="card"><div class="ico">◫</div><h3 data-i18n="feat.jira.t">Jira and Atlassian modules</h3><p data-i18n="feat.jira.d">Built in: Jira Quick-Access (JQL counters, board, ticket viewer), Jira Activity, Jira Week (a Kanban board per day) and Atlassian Status. Modules can be duplicated, e.g. one week board per customer.</p></div>
           <div class="card"><div class="ico">⏲</div><h3 data-i18n="feat.limits.t">Agent limits</h3><p data-i18n="feat.limits.d">How much of your Claude Code plan’s 5-hour session and week is used, with the time until each resets. With Antigravity installed, its quota per model group and your AI credits too.</p></div>
-          <div class="card"><div class="ico">🐧</div><h3 data-i18n="feat.linux.t">Linux and Omarchy</h3><p data-i18n="feat.linux.d">Runs on Hyprland: menu bar items become Waybar modules, secrets live in the Secret Service, and the theme follows Omarchy’s.</p></div>
+          <div class="card"><div class="ico">🐧</div><h3 data-i18n="feat.linux.t">Linux and Omarchy</h3><p data-i18n="feat.linux.d">Runs on Hyprland: menu bar items become Waybar modules, secrets live in the Secret Service, and the theme follows Omarchy’s. There is no sidebar, desktop layer or window layouts there: widgets live in Waybar, the dashboard and popovers.</p></div>
           <div class="card"><div class="ico">📱</div><h3><span data-i18n="feat.android.t">Android</span><span class="tag" data-i18n="feat.android.tag">Preview</span></h3><p data-i18n-html="feat.android.d">The same app as a prototype APK (<a href="https://github.com/diver80/omacove/releases" rel="noopener">pre-releases</a>). Phones have no shell, so widgets there get their data with <code>fetch()</code>.</p></div>
           <div class="card"><div class="ico">⟳</div><h3 data-i18n="feat.upgrade.t">Upgrading from 1.x</h3><p data-i18n-html="feat.upgrade.d">OmaMac’s JSON panels become JSX widgets on the first start; the originals stay in <code>.omamac/migrated/</code>. Shared <code>.omamac</code> files still import.</p></div>
           <div class="card"><div class="ico">🌐</div><h3 data-i18n="feat.i18n.t">English and German</h3><p data-i18n="feat.i18n.d">Follows the system language, switchable in Settings. Updates come signed from the GitHub releases.</p></div>
@@ -241,12 +245,12 @@
         <h2 data-i18n="shots.title">Screenshots</h2>
         <p class="sub" data-i18n="shots.sub">Click a picture to enlarge it.</p>
         <div class="shots">
-          <figure><img loading="lazy" src="omacove-screenshots/01-panels.png" width="2640" height="1640" alt="Widget list with the switches Side, Desktop, Menu and Dash" data-i18n-alt="alt.panels" data-full><figcaption data-i18n="cap.panels">Widgets: four switches each, for sidebar, desktop, menu bar and dashboard.</figcaption></figure>
-          <figure><img loading="lazy" src="omacove-screenshots/02-neues-panel.png" width="2640" height="1640" alt="New widget dialog" data-i18n-alt="alt.new" data-full><figcaption data-i18n="cap.new">A new widget from one sentence.</figcaption></figure>
-          <figure><img loading="lazy" src="omacove-screenshots/03-vorlagen.png" width="2640" height="1520" alt="Gallery of ready-made widgets" data-i18n-alt="alt.gallery" data-full><figcaption data-i18n="cap.gallery">The gallery: system, clock, weather, battery, focus.</figcaption></figure>
-          <figure><img loading="lazy" src="omacove-screenshots/05-schnellstart.png" width="1360" height="960" alt="Launcher" data-i18n-alt="alt.launcher" data-full><figcaption data-i18n="cap.launcher">The launcher (⌥ Space).</figcaption></figure>
-          <figure><img loading="lazy" src="omacove-screenshots/18-agenten-limits.png" width="880" height="860" alt="Agent limits module" data-i18n-alt="alt.limits" data-full><figcaption data-i18n="cap.limits">Agent limits: Claude Code session and week.</figcaption></figure>
-          <figure><img loading="lazy" src="omacove-screenshots/12-teilen.png" width="2640" height="1640" alt="Sharing widgets" data-i18n-alt="alt.share" data-full><figcaption data-i18n="cap.share">Share widgets without secrets.</figcaption></figure>
+          <figure><button type="button" class="zoom" aria-haspopup="dialog"><img loading="lazy" src="omacove-screenshots/01-panels.png" width="2640" height="1640" alt="Widget list with the switches Side, Desktop, Menu and Dash" data-i18n-alt="alt.panels"></button><figcaption data-i18n="cap.panels">Widgets: four switches each, for sidebar, desktop, menu bar and dashboard.</figcaption></figure>
+          <figure><button type="button" class="zoom" aria-haspopup="dialog"><img loading="lazy" src="omacove-screenshots/02-neues-panel.png" width="2640" height="1640" alt="New widget dialog" data-i18n-alt="alt.new"></button><figcaption data-i18n="cap.new">A new widget from one sentence.</figcaption></figure>
+          <figure><button type="button" class="zoom" aria-haspopup="dialog"><img loading="lazy" src="omacove-screenshots/03-vorlagen.png" width="2640" height="1520" alt="Gallery of ready-made widgets" data-i18n-alt="alt.gallery"></button><figcaption data-i18n="cap.gallery">The gallery: system, clock, weather, battery, focus.</figcaption></figure>
+          <figure><button type="button" class="zoom" aria-haspopup="dialog"><img loading="lazy" src="omacove-screenshots/05-schnellstart.png" width="1360" height="960" alt="Launcher" data-i18n-alt="alt.launcher"></button><figcaption data-i18n="cap.launcher">The launcher (⌥ Space).</figcaption></figure>
+          <figure><button type="button" class="zoom" aria-haspopup="dialog"><img loading="lazy" src="omacove-screenshots/18-agenten-limits.png" width="880" height="860" alt="Agent limits module" data-i18n-alt="alt.limits"></button><figcaption data-i18n="cap.limits">Agent limits: Claude Code session and week.</figcaption></figure>
+          <figure><button type="button" class="zoom" aria-haspopup="dialog"><img loading="lazy" src="omacove-screenshots/12-teilen.png" width="2640" height="1640" alt="Sharing widgets" data-i18n-alt="alt.share"></button><figcaption data-i18n="cap.share">Share widgets without secrets.</figcaption></figure>
         </div>
       </div>
     </section>
@@ -379,7 +383,7 @@ export const render = ({ output }) =&gt; {
           <table>
             <thead><tr><th scope="col"></th><th scope="col" data-i18n="cmp.h.what">What it is</th><th scope="col" data-i18n="cmp.h.where">Where widgets live</th><th scope="col" data-i18n="cmp.h.how">How widgets are made</th><th scope="col" data-i18n="cmp.h.price">Price / source</th></tr></thead>
             <tbody>
-              <tr class="self"><td>OmaCove</td><td data-i18n="cmp.oma.what">AI-built JSX widgets + launcher</td><td data-i18n="cmp.oma.where">Sidebar, desktop, menu bar, dashboard; Waybar on Linux</td><td data-i18n="cmp.oma.how">One sentence → AI writes a JSX widget in Übersicht’s format (Gemini or Claude); or by hand</td><td data-i18n="cmp.oma.price">Free, open source (MIT); macOS + Linux, Android preview</td></tr>
+              <tr class="self"><td>OmaCove</td><td data-i18n="cmp.oma.what">AI-built JSX widgets + launcher</td><td data-i18n="cmp.oma.where">macOS: sidebar, desktop, menu bar, dashboard. Linux: Waybar, dashboard</td><td data-i18n="cmp.oma.how">One sentence → AI writes a JSX widget in Übersicht’s format (Gemini or Claude); or by hand</td><td data-i18n="cmp.oma.price">Free, open source (MIT); macOS + Linux, Android preview</td></tr>
               <tr><td><a href="https://wishbar.app/" rel="noopener">Wishbar</a></td><td data-i18n="cmp.wish.what">Menu bar app for AI-built widgets</td><td data-i18n="cmp.wish.where">Menu bar</td><td data-i18n="cmp.wish.how">A wish in plain words → your own ChatGPT or Claude account builds it</td><td data-i18n="cmp.wish.price">Paid once; closed source; macOS 13+</td></tr>
               <tr><td><a href="https://tracesof.net/uebersicht/" rel="noopener">Übersicht</a></td><td data-i18n="cmp.ueb.what">Desktop widgets</td><td data-i18n="cmp.ueb.where">Desktop</td><td data-i18n="cmp.ueb.how">Hand-written JSX/HTML/CSS running a shell command</td><td data-i18n="cmp.ueb.price">Free, open source (GPL-3.0); macOS</td></tr>
               <tr><td><a href="https://swiftbar.app/" rel="noopener">SwiftBar</a></td><td data-i18n="cmp.swift.what">Menu bar plugins (BitBar-compatible)</td><td data-i18n="cmp.swift.where">Menu bar</td><td data-i18n="cmp.swift.how">Hand-written scripts in any language printing a text format</td><td data-i18n="cmp.swift.price">Free, open source (MIT); macOS</td></tr>
@@ -415,7 +419,7 @@ export const render = ({ output }) =&gt; {
     </div>
   </footer>
 
-  <div id="lightbox" aria-hidden="true"><img id="lightbox-img" src="data:," alt=""></div>
+  <div id="lightbox" role="dialog" aria-modal="true" data-i18n-label="lb.label" aria-label="Enlarged screenshot" title="Enlarged screenshot"><button type="button" id="lightbox-close" data-i18n-label="lb.close" aria-label="Close" title="Close">✕</button><img id="lightbox-img" src="data:," alt=""></div>
 
   <script>
     const i18n = {
@@ -423,7 +427,8 @@ export const render = ({ output }) =&gt; {
         "meta.title": "OmaCove: desktop widgets for macOS, built from one sentence",
         "meta.desc": "Desktop widgets for macOS in Übersicht’s JSX format, written by an AI from one sentence and then run locally without AI. Sidebar, desktop, menu bar, dashboard and launcher. Open source (MIT), also on Linux.",
         "nav.main": "Main", "theme.group": "Theme", "theme.dark": "Dark theme", "theme.light": "Light theme", "lang.group": "Language",
-        "btn.copy": "Copy", "btn.copied": "Copied"
+        "btn.copy": "Copy", "btn.copied": "Copied",
+        "lb.label": "Enlarged screenshot", "lb.close": "Close"
       },
       de: {
         "meta.title": "OmaCove: Desktop-Widgets für macOS aus einem Satz",
@@ -441,20 +446,20 @@ export const render = ({ output }) =&gt; {
         "how.1.t": "Sagen, was du willst", "how.1.d": "„Zeig meine offenen Pull-Requests und werde rot, wenn CI fehlschlägt.“ Ein Screenshot oder Entwurf hilft, wenn du einen hast.",
         "how.2.t": "Die KI schreibt ein JSX-Widget", "how.2.d": "Eine <code>.jsx</code>-Datei: <code>command</code>, <code>refreshFrequency</code>, <code>render</code>, <code>className</code>. OmaCove kompiliert sie, führt den Befehl einmal aus, rendert sie und lässt die KI beheben, was fehlschlug.",
         "how.3.t": "Es läuft lokal", "how.3.d": "Der Befehl läuft im eingestellten Takt auf deinem Rechner. Keine KI-Aufrufe, keine Tokens, kein Server dazwischen. Datei speichern, und das Widget lädt sofort neu.",
-        "feat.title": "Funktionen", "feat.sub": "Eine Widget-Datei speist Seitenleiste, Desktop, Menüleiste und Dashboard. Vier beschriftete Schalter je Widget: Seite, Desktop, Menü, Dash.",
+        "feat.title": "Funktionen", "feat.sub": "Eine Widget-Datei speist Seitenleiste, Desktop, Menüleiste und Dashboard (Seitenleiste und Desktop unter macOS). Vier beschriftete Schalter je Widget: Seite, Desktop, Menü, Dash.",
         "feat.jsx.t": "Widgets sind JSX-Dateien", "feat.jsx.d": "Das Format von Übersicht: <code>command</code>, <code>refreshFrequency</code>, <code>render</code>, <code>className</code>, <code>updateState</code>, <code>init</code>. OmaCove ergänzt <code>meta</code>, <code>menubar</code> und <code>status</code>. React-Hooks funktionieren (Preact).",
-        "feat.side.t": "Seitenleiste am Bildschirmrand", "feat.side.d": "Zeiger an den rechten Rand, und eine Symbolleiste blendet sich ein, mit dem Menüleisten-Text jedes Widgets und einem Punkt bei Warnungen. Oder dauerhaft angeheftet, oder per <code>⌃⌥W</code>. Ein Klick öffnet das Widget daneben.",
-        "feat.desk.t": "Auf dem Desktop", "feat.desk.d": "Widgets liegen auf einer durchsichtigen Ebene unter deinen Fenstern, auf jedem Space. Mit gedrückter ⌥-Taste verschieben; OmaCove merkt sich die Stelle.",
+        "feat.side.t": "Seitenleiste am Bildschirmrand (macOS)", "feat.side.d": "Zeiger an den rechten Rand, und eine Symbolleiste blendet sich ein, mit dem Menüleisten-Text jedes Widgets und einem Punkt bei Warnungen. Oder dauerhaft angeheftet, oder per <code>⌃⌥W</code>. Ein Klick öffnet das Widget daneben.",
+        "feat.desk.t": "Auf dem Desktop (macOS)", "feat.desk.d": "Widgets liegen auf einer durchsichtigen Ebene unter deinen Fenstern, auf jedem Space. Mit gedrückter ⌥-Taste verschieben; OmaCove merkt sich die Stelle.",
         "feat.menu.t": "Menüleiste und Dashboard", "feat.menu.d": "Ein Widget kann seinen eigenen Text in der Menüleiste zeigen, mit Popover. Das Dashboard zeigt Widgets als Kacheln; „Vollbild“ legt es auf einen eigenen Space.",
         "feat.themes.t": "Farbschemata", "feat.themes.d": "Widgets nutzen CSS-Variablen (<code>var(--bg)</code>, <code>var(--accent)</code> …) und folgen der Palette aus den Einstellungen: Tokyo Night, Catppuccin, Gruvbox, Nord, Everforest, Kanagawa, Rosé Pine … Unter Omarchy dessen aktuellem Theme.",
         "feat.ai.t": "Aus einem Satz, ohne KI im Betrieb", "feat.ai.d": "„+ Neues Widget“ nimmt einen Satz und Screenshots oder Entwürfe (⌘V oder Drag &amp; Drop). Gemini (Antigravity-Login oder API-Schlüssel) oder Claude schreibt es; Änderungen gehen genauso, und der Verlauf stellt frühere Fassungen wieder her.",
         "feat.launcher.t": "Launcher (⌥ Leertaste)", "feat.launcher.d": "Ein Feld für Apps, Widgets und Fensteranordnungen. Ein Name öffnet, was er nennt; ein Satz geht an OmaCoves KI oder an einen Coding-Agent (Claude Code, Codex, Gemini CLI, Antigravity, opencode), der im Widget-Ordner arbeitet.",
-        "feat.check.t": "Gemacht für Coding-Agents", "feat.check.d": "<code>AGENTS.md</code> im Widget-Ordner erklärt das Format. <code>omacove check &lt;id&gt;.jsx</code> kompiliert ein Widget, führt es aus und rendert es. Code, der außerhalb von OmaCove entstand, läuft erst nach deiner Freigabe.",
+        "feat.check.t": "Gemacht für Coding-Agents", "feat.check.d": "<code>AGENTS.md</code> im Widget-Ordner erklärt das Format. <code>omacove check &lt;id&gt;.jsx</code> (unter Linux <code>omamac check</code>) kompiliert ein Widget, führt es aus und rendert es. Code, der außerhalb von OmaCove entstand, läuft erst nach deiner Freigabe.",
         "feat.share.t": "Galerie und Teilen", "feat.share.d": "Fertige Widgets (System, Uhr, Wetter, Akku, Fokus-Timer) mit einem Klick. Widgets als <code>.omacove</code>-Datei oder über die Zwischenablage teilen, ohne Geheimnisse; eine eingefügte <code>.jsx</code> wird auch importiert.",
         "feat.vault.t": "Tresor im Schlüsselbund", "feat.vault.d": "Widgets bekommen Tokens und Suchbegriffe als <code>$VARIABLE</code>; die KI sieht nur den Namen. Jira-Instanzen liefern URL, E-Mail und Token automatisch.",
         "feat.jira.t": "Jira- und Atlassian-Module", "feat.jira.d": "Eingebaut: Jira Quick-Access (JQL-Zähler, Board, Ticket-Ansicht), Jira-Aktivität, Jira-Woche (ein Kanban-Board je Tag) und Atlassian-Status. Module lassen sich duplizieren, z. B. eine Woche je Kunde.",
         "feat.limits.t": "Agenten-Limits", "feat.limits.d": "Wie viel von Sitzung (5 Stunden) und Woche deines Claude-Code-Plans verbraucht ist, mit der Zeit bis zum Zurücksetzen. Mit Antigravity auch dessen Kontingent je Modellgruppe und deine KI-Credits.",
-        "feat.linux.t": "Linux und Omarchy", "feat.linux.d": "Läuft unter Hyprland: Menüleisten-Einträge werden Waybar-Module, Geheimnisse liegen im Secret Service, und das Farbschema folgt Omarchy.",
+        "feat.linux.t": "Linux und Omarchy", "feat.linux.d": "Läuft unter Hyprland: Menüleisten-Einträge werden Waybar-Module, Geheimnisse liegen im Secret Service, und das Farbschema folgt Omarchy. Seitenleiste, Desktop-Ebene und Fensteranordnungen gibt es dort nicht: Widgets leben in Waybar, im Dashboard und in Popovers.",
         "feat.android.t": "Android", "feat.android.tag": "Vorschau",
         "feat.android.d": "Dieselbe App als Prototyp-APK (<a href=\"https://github.com/diver80/omacove/releases\" rel=\"noopener\">Pre-Releases</a>). Handys haben keine Shell, daher holen Widgets dort ihre Daten mit <code>fetch()</code>.",
         "feat.upgrade.t": "Umstieg von 1.x", "feat.upgrade.d": "Die JSON-Panels von OmaMac werden beim ersten Start zu JSX-Widgets; die Originale bleiben in <code>.omamac/migrated/</code>. Geteilte <code>.omamac</code>-Dateien lassen sich weiter importieren.",
@@ -478,7 +483,7 @@ export const render = ({ output }) =&gt; {
         "phone.note": "Was sich überträgt: Befehl und Intervall, das JSON (Kennzahlen, Zeilen, Statusfarben), Buttons, deutsche/englische Texte. Was nicht: freie HTML/CSS-Layouts (OWL hat eigene Bausteine), Menüleiste und Seitenleiste, eingebaute Module, reine macOS-Befehle und Schlüsselbund-Geheimnisse in Befehlen. Die JSX-Datei besteht <code>omacove check</code>; die OWL-Datei ist von Hand gegen die OWL-Doku geprüft.",
         "cmp.title": "Im Vergleich", "cmp.sub": "Jedes dieser Werkzeuge ist für etwas anderes gut. Ein kurzer, sachlicher Überblick (Stand Dezember 2026); wenn etwas veraltet ist, bitte ein Issue aufmachen.",
         "cmp.h.what": "Was es ist", "cmp.h.where": "Wo Widgets leben", "cmp.h.how": "Wie Widgets entstehen", "cmp.h.price": "Preis / Quellcode",
-        "cmp.oma.what": "KI-gebaute JSX-Widgets + Launcher", "cmp.oma.where": "Seitenleiste, Desktop, Menüleiste, Dashboard; Waybar unter Linux", "cmp.oma.how": "Ein Satz → KI schreibt ein JSX-Widget im Format von Übersicht (Gemini oder Claude); oder von Hand", "cmp.oma.price": "Kostenlos, Open Source (MIT); macOS + Linux, Android-Vorschau",
+        "cmp.oma.what": "KI-gebaute JSX-Widgets + Launcher", "cmp.oma.where": "macOS: Seitenleiste, Desktop, Menüleiste, Dashboard. Linux: Waybar, Dashboard", "cmp.oma.how": "Ein Satz → KI schreibt ein JSX-Widget im Format von Übersicht (Gemini oder Claude); oder von Hand", "cmp.oma.price": "Kostenlos, Open Source (MIT); macOS + Linux, Android-Vorschau",
         "cmp.wish.what": "Menüleisten-App für KI-gebaute Widgets", "cmp.wish.where": "Menüleiste", "cmp.wish.how": "Ein Wunsch in normalen Worten → das eigene ChatGPT- oder Claude-Konto baut ihn", "cmp.wish.price": "Einmalkauf; Closed Source; macOS 13+",
         "cmp.ueb.what": "Desktop-Widgets", "cmp.ueb.where": "Desktop", "cmp.ueb.how": "Von Hand geschriebenes JSX/HTML/CSS mit Shell-Befehl", "cmp.ueb.price": "Kostenlos, Open Source (GPL-3.0); macOS",
         "cmp.swift.what": "Menüleisten-Plugins (BitBar-kompatibel)", "cmp.swift.where": "Menüleiste", "cmp.swift.how": "Von Hand geschriebene Skripte in beliebiger Sprache, die ein Textformat ausgeben", "cmp.swift.price": "Kostenlos, Open Source (MIT); macOS",
@@ -495,7 +500,8 @@ export const render = ({ output }) =&gt; {
         "faq.9.q": "Verfolgt mich diese Seite?", "faq.9.a": "Nein. Keine Analyse, keine Cookies, keine externen Schriften oder Skripte. Nur deine Wahl des Farbschemas bleibt im lokalen Speicher deines Browsers.",
         "foot.license": "MIT-Lizenz",
         "foot.omarchy": "Nicht mit Omarchy, Übersicht oder omalauncher verbunden.",
-        "btn.copy": "Kopieren", "btn.copied": "Kopiert"
+        "btn.copy": "Kopieren", "btn.copied": "Kopiert",
+        "lb.label": "Vergrößerter Screenshot", "lb.close": "Schließen"
       }
     };
 
@@ -560,12 +566,29 @@ export const render = ({ output }) =&gt; {
 
     const lb = document.getElementById("lightbox");
     const lbImg = document.getElementById("lightbox-img");
-    document.querySelectorAll("img[data-full]").forEach((el) => {
-      el.addEventListener("click", () => { lbImg.src = el.currentSrc || el.src; lb.classList.add("open"); lb.setAttribute("aria-hidden", "false"); });
+    const lbClose = document.getElementById("lightbox-close");
+    let lbOpener = null;
+    document.querySelectorAll("button.zoom").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const img = btn.querySelector("img");
+        lbImg.src = img.currentSrc || img.src;
+        lbImg.alt = img.alt;
+        lbOpener = btn;
+        lb.classList.add("open");
+        lbClose.focus();
+      });
     });
-    const closeLb = () => { lb.classList.remove("open"); lb.setAttribute("aria-hidden", "true"); };
+    const closeLb = () => {
+      if (!lb.classList.contains("open")) return;
+      lb.classList.remove("open");
+      if (lbOpener) { lbOpener.focus(); lbOpener = null; }
+    };
     lb.addEventListener("click", closeLb);
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLb(); });
+    document.addEventListener("keydown", (e) => {
+      if (!lb.classList.contains("open")) return;
+      if (e.key === "Escape") { e.preventDefault(); closeLb(); }
+      else if (e.key === "Tab") { e.preventDefault(); lbClose.focus(); }
+    });
 
     let savedTheme = null;
     try { savedTheme = localStorage.getItem("omacove_theme"); } catch (_) {}

@@ -14,8 +14,8 @@ widget "sys-pulse" {
   minSize: 3x3
 
   strings {
-    en { title: "System Pulse"; subtitle: "CPU, memory and storage"; memory: "Memory"; storage: "Storage"; uptime: "Uptime"; monitor: "Monitor"; refresh: "Refresh"; loading: "…" }
-    de { title: "System Pulse"; subtitle: "CPU, Speicher und SSD"; memory: "Arbeitsspeicher"; storage: "Speicher"; uptime: "Laufzeit"; monitor: "Monitor"; refresh: "Neu laden"; loading: "…" }
+    en { title: "System Pulse"; subtitle: "Load, disk and uptime"; memory: "Memory"; storage: "Storage"; uptime: "Uptime"; monitor: "Monitor"; refresh: "Refresh"; loading: "…" }
+    de { title: "System Pulse"; subtitle: "Last, Speicher und Laufzeit"; memory: "Arbeitsspeicher"; storage: "Speicher"; uptime: "Laufzeit"; monitor: "Monitor"; refresh: "Neu laden"; loading: "…" }
   }
 
   // The widget's command, unchanged in what it prints. `optional`: null until Linux is installed and running.
