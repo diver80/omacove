@@ -1,6 +1,7 @@
 package omacove
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -200,7 +201,7 @@ func (a *App) syncSidebar() {
 			HideWindowButtons: true,
 			AlwaysOnTop:       true,
 			Hidden:            true,
-			URL:               sidebarURL(pageKey),
+			URL:               a.sidebarURL(pageKey),
 		})
 		win := s.win
 		win.SetIgnoreMouseEvents(true)
@@ -230,7 +231,7 @@ func (a *App) syncSidebar() {
 	if s.pageKey != pageKey {
 		s.pageKey = pageKey
 		s.items = string(raw)
-		s.win.Page().LoadURL(sidebarURL(pageKey))
+		s.win.Page().LoadURL(a.sidebarURL(pageKey))
 		if mode == SidebarAlways && !s.shown {
 			a.showSidebar(true)
 		}
@@ -245,8 +246,11 @@ func (a *App) syncSidebar() {
 	}
 }
 
-func sidebarURL(key string) string {
-	return fmt.Sprintf("%s://w/sidebar?v=%x", widgetScheme, hashString(key))
+// sidebarURL is the sidebar's page; its token binds the page created with it as the sidebar
+// (the only page that may make the sidebar's global calls).
+func (a *App) sidebarURL(key string) string {
+	tok := a.engine().mintHost(hostSidebar, nil)
+	return fmt.Sprintf("%s://w/sidebar?v=%x&t=%s", widgetScheme, hashString(key), tok)
 }
 
 func hashString(s string) uint32 {
@@ -538,8 +542,11 @@ func (a *App) toggleWidgetDesktop(id string) {
 // ---- the bridge ----
 
 // SidebarHello returns the sidebar's icons and whether it shows.
-func (b *WidgetBridge) SidebarHello() json.RawMessage {
+func (b *WidgetBridge) SidebarHello(ctx context.Context) (json.RawMessage, error) {
 	a := b.a
+	if err := a.bridgeAllows(ctx, "SidebarHello", bridgeNeed{host: hostSidebar}); err != nil {
+		return nil, err
+	}
 	var out []byte
 	mygo.RunOnMain(func() {
 		s := a.sidebar
@@ -554,48 +561,70 @@ func (b *WidgetBridge) SidebarHello() json.RawMessage {
 		active, _ := json.Marshal(s.flyoutID)
 		out = []byte(fmt.Sprintf(`{"items":%s,"shown":%t,"active":%s}`, items, s.shown, active))
 	})
-	return json.RawMessage(out)
+	return json.RawMessage(out), nil
 }
 
 // SidebarOpen opens widget id next to its icon, which is at x, y, w, h in the sidebar.
-func (b *WidgetBridge) SidebarOpen(id string, x, y, w, h int) {
+// Any widget: only the sidebar's own page may.
+func (b *WidgetBridge) SidebarOpen(ctx context.Context, id string, x, y, w, h int) error {
 	a := b.a
+	if err := a.bridgeAllows(ctx, "SidebarOpen", bridgeNeed{host: hostSidebar}); err != nil {
+		return err
+	}
 	mygo.RunOnMain(func() {
 		a.openSidebarFlyout(id, mygo.Rectangle{X: x, Y: y, Width: w, Height: h})
 	})
+	return nil
 }
 
-// SidebarStudio opens OmaCove's main window (at widget id, when given).
-func (b *WidgetBridge) SidebarStudio(id string) {
+// SidebarStudio opens OmaCove's main window (at widget id, when given): from the sidebar
+// at any widget, from a widget's page (its flyout) only at that widget.
+func (b *WidgetBridge) SidebarStudio(ctx context.Context, id string) error {
 	a := b.a
+	if err := a.bridgeAllows(ctx, "SidebarStudio", bridgeNeed{widget: id, host: hostSidebar}); err != nil {
+		return err
+	}
 	a.updateUI(func() { a.openPanelInStudio(id) })
+	return nil
 }
 
 // SidebarPeek raises or lowers the desktop widgets from the sidebar footer button.
-func (b *WidgetBridge) SidebarPeek() {
+func (b *WidgetBridge) SidebarPeek(ctx context.Context) error {
 	a := b.a
+	if err := a.bridgeAllows(ctx, "SidebarPeek", bridgeNeed{host: hostSidebar}); err != nil {
+		return err
+	}
 	a.updateUI(func() {
 		a.closeSidebarFlyout()
 		a.toggleDesktopPeek()
 	})
+	return nil
 }
 
-// ToggleDesktop puts widget id on the desktop or takes it off (its flyout's button).
-func (b *WidgetBridge) ToggleDesktop(id string) {
+// ToggleDesktop puts widget id on the desktop or takes it off (its flyout's button, its ×
+// on the desktop): only the page's own widget, also a held one (it runs nothing).
+func (b *WidgetBridge) ToggleDesktop(ctx context.Context, id string) error {
 	a := b.a
+	if err := a.bridgeAllows(ctx, "ToggleDesktop", bridgeNeed{widget: id}); err != nil {
+		return err
+	}
 	a.updateUI(func() { a.toggleWidgetDesktop(id) })
+	return nil
 }
 
-// OnDesktop reports whether widget id is on the desktop.
-func (b *WidgetBridge) OnDesktop(id string) bool {
+// OnDesktop reports whether widget id is on the desktop: only the page's own widget.
+func (b *WidgetBridge) OnDesktop(ctx context.Context, id string) (bool, error) {
 	a := b.a
+	if err := a.bridgeAllows(ctx, "OnDesktop", bridgeNeed{widget: id}); err != nil {
+		return false, err
+	}
 	var on bool
 	mygo.RunOnMain(func() {
 		if p := a.findPanel(id); p != nil {
 			on = p.PinnedFloating
 		}
 	})
-	return on
+	return on, nil
 }
 
 // sidebarDocument is the sidebar's page.
