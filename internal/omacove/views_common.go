@@ -68,7 +68,7 @@ func infoBox(fn func()) {
 // storageNote says where secrets are kept: the Keychain, or – with the reason – a 0600 file.
 func storageNote(storageErr, what, file string) {
 	if storageErr == "" {
-		ui.Text("🔒 "+what+T(" liegen im macOS-Schlüsselbund (ein Eintrag „")+secretsService+T("“).")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		ui.Text("🔒 "+what+T(" liegen im macOS-Schlüsselbund (ein Eintrag „")+activeSecretsService()+T("“).")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		return
 	}
 	ui.Text("⚠ "+what+T(" liegen in ~/.config/omacove/")+file+T(" (nur für dich lesbar), weil: ")+storageErr).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))

@@ -117,6 +117,7 @@ func (iss JiraIssue) GitBranchName() string {
 
 // JiraModuleState manages multi-instance JQL polling, board columns, and embedded ticket windows.
 type JiraModuleState struct {
+	readOnly   bool // the omacove command: never writes the file or the secret store
 	ConfigPath string
 	Instances  []JiraInstanceConfig
 	Issues     []JiraIssue
@@ -153,9 +154,15 @@ const defaultJiraJQL = "assignee = currentUser() AND resolution = Unresolved ORD
 
 // NewJiraModuleState initializes the Jira Quick-Access module and auto-imports ~/.jira-quick-access/config.json if available.
 func NewJiraModuleState(omacoveDir string) *JiraModuleState {
+	return newJiraModuleState(omacoveDir, false)
+}
+
+// newJiraModuleState is NewJiraModuleState; readOnly (the omacove command) never saves.
+func newJiraModuleState(omacoveDir string, readOnly bool) *JiraModuleState {
 	cfgPath := filepath.Join(omacoveDir, "jira_instances.json")
 	st := &JiraModuleState{
 		ConfigPath: cfgPath,
+		readOnly:   readOnly,
 		InstCounts: make(map[string]int),
 		InstErrors: make(map[string]string),
 		httpCli: &http.Client{
@@ -256,6 +263,9 @@ func (j *JiraModuleState) ImportFromJiraQuickAccess() int {
 // Save writes the instances to jira_instances.json and their API tokens to the Keychain
 // (secrets.go); the file holds a token only while the Keychain cannot be used.
 func (j *JiraModuleState) Save() error {
+	if j.readOnly {
+		return errVaultReadOnly
+	}
 	if err := os.MkdirAll(filepath.Dir(j.ConfigPath), 0o700); err != nil {
 		return err
 	}

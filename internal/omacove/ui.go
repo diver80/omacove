@@ -227,7 +227,8 @@ func newApp(configPath string, cli bool) (*App, error) {
 	if configPath != "" {
 		vaultPath = configPath + ".vault.json"
 	}
-	vault, _ := LoadVault(vaultPath)
+	useSecretsFor(configPath) // another -config never touches the real secrets (#9)
+	vault, _ := loadVault(vaultPath, cli)
 	if cfg.PanelsDir != "" {
 		migrateStateDir(cfg.PanelsDir) // .omamac → .omacove, once (legacy.go)
 	}
@@ -239,7 +240,7 @@ func newApp(configPath string, cli bool) (*App, error) {
 
 	aiEngine := NewAIEngine(cfg)
 	aiEngine.Vault = vault
-	jira := NewJiraModuleState(filepath.Dir(cfg.PanelsDir))
+	jira := newJiraModuleState(filepath.Dir(cfg.PanelsDir), cli)
 	aiEngine.Jira = jira
 
 	a := &App{

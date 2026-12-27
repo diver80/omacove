@@ -2,6 +2,7 @@ package omacove
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -36,7 +37,10 @@ type Vault struct {
 	// StorageErr is why the values sit in the vault file instead of the Keychain ("" = Keychain).
 	StorageErr string
 	mu         sync.RWMutex
+	readOnly   bool
 }
+
+var errVaultReadOnly = errors.New("the vault is read-only here")
 
 // DefaultVaultPath returns ~/.config/omacove/vault.json.
 func DefaultVaultPath() string {
@@ -44,25 +48,25 @@ func DefaultVaultPath() string {
 }
 
 // LoadVault loads the credential metadata and resolves values from macOS Keychain (or 0600 fallback).
-func LoadVault(path string) (*Vault, error) {
+// Loading never writes sample values: a missing vault file is an empty vault, and nothing
+// is saved until the user sets a variable – a save replaces every vault value in the
+// secret store (#9).
+func LoadVault(path string) (*Vault, error) { return loadVault(path, false) }
+
+// loadVault is LoadVault; a readOnly vault (the omacove command) never writes the file or
+// the secret store.
+func loadVault(path string, readOnly bool) (*Vault, error) {
 	if path == "" {
 		path = DefaultVaultPath()
 	}
 	v := &Vault{
 		FilePath: path,
 		values:   make(map[string]string),
+		readOnly: readOnly,
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			// Seed helpful example metadata keys (without secret values) so user sees how it works
-			v.Entries = []CredentialMeta{
-				{Name: "MYDEALZ_KEYWORD", Description: "Filter keyword for mydealz 3D printer deals (e.g. Bambu, Prusa, Creality)", UpdatedAt: time.Now().Format("2006-01-02 15:04")},
-				{Name: "IDEALO_TARGET_PRICE", Description: "Target price threshold in EUR for Idealo price alert status", UpdatedAt: time.Now().Format("2006-01-02 15:04")},
-			}
-			v.values["MYDEALZ_KEYWORD"] = "Bambu"
-			v.values["IDEALO_TARGET_PRICE"] = "499"
-			_ = v.Save()
 			return v, nil
 		}
 		return v, err
@@ -85,7 +89,7 @@ func LoadVault(path string) (*Vault, error) {
 			v.values[e.Name] = val
 		}
 	}
-	if len(sf.Values) > 0 {
+	if len(sf.Values) > 0 && !readOnly {
 		_ = v.Save() // values from the file move into the Keychain
 	}
 	return v, nil
@@ -99,6 +103,9 @@ func (v *Vault) Save() error {
 }
 
 func (v *Vault) saveLocked() error {
+	if v.readOnly {
+		return errVaultReadOnly
+	}
 	if err := os.MkdirAll(filepath.Dir(v.FilePath), 0o700); err != nil {
 		return err
 	}
