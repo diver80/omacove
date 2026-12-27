@@ -7,17 +7,18 @@
 #   ./scripts/build.sh windows/amd64    # any GOOS/GOARCH mygo knows
 #   ./scripts/build.sh -t -o dist all   # run the tests first, write to dist/
 #
-# Shortcuts: mac (darwin/universal), linux (amd64 + arm64), windows (amd64 + arm64), all.
+# Shortcuts: mac (darwin/universal), linux (amd64 + arm64), windows (amd64 + arm64), all;
+# android (android/arm64, experimental, not in all) needs the Android SDK and NDK.
 # Output goes to <out>/<goos>-<goarch>/ (default out: "out" in mygo.json, build.noindex):
-#   macOS    OmaCove.app and omamac-<version>.dmg
-#   Linux    the binary, a .deb, omamac-<version>-linux-<arch>.tar.gz with install.sh, a PKGBUILD
-#   Windows  OmaCove.exe, and omamac-setup-<version>-<arch>.exe when NSIS (makensis) is installed
-# MyGo needs no cgo, so every platform builds from any machine; the .app's signature and
+#   macOS    OmaCove.app and omacove-<version>.dmg
+#   Linux    the omacove binary, a .deb, omacove-<version>-linux-<arch>.tar.gz with install.sh, a PKGBUILD
+#   Windows  OmaCove.exe, and omacove-setup-<version>-<arch>.exe when NSIS (makensis) is installed
+# The desktop platforms need no cgo and build from any machine; the .app's signature and
 # the .dmg need macOS.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 OUT=""
 TEST=0
@@ -77,5 +78,5 @@ for t in "${UNIQUE[@]}"; do
   dir="${OUT}/${t%/*}-${t#*/}"
   [ -d "${dir}" ] || { echo "  ${t}: nothing built" >&2; continue; }
   find "${dir}" -maxdepth 1 \( -name '*.dmg' -o -name '*.app' -o -name '*.deb' -o -name '*.tar.gz' \
-    -o -name '*.exe' -o -name '*.apk' -o -name '*.aab' -o -name PKGBUILD -o \( -type f -perm -u+x -name omamac \) \) | sort | sed 's/^/  /'
+    -o -name '*.exe' -o -name '*.apk' -o -name '*.aab' -o -name PKGBUILD -o \( -type f -perm -u+x -name omacove \) \) | sort | sed 's/^/  /'
 done
