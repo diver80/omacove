@@ -56,7 +56,10 @@ jobs:
       - name: Install Ghostty
         # TestTerminalCommand compiles OmaCove's Ghostty AppleScript with osacompile, which needs
         # Ghostty's scripting dictionary, so the app must be installed (issue #10).
-        run: brew install --cask --quiet ghostty
+        run: |
+          brew install --cask --quiet ghostty
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Ghostty.app
+          sdef /Applications/Ghostty.app | grep -c 'surface configuration'
       - name: go vet
         run: go vet ./...
       - name: go vet (GOOS=linux)
