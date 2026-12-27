@@ -55,6 +55,20 @@ a prompt injection, so **AI output counts as untrusted code**, just like a file 
    JS context), where OmaCove cannot tell which widget called: a `run()` there gets only the
    vault variables that every widget with code in that page was granted, so no widget
    borrows another's grant.
+8. **Every bridge call acts only for the calling page's own widget** (#17). A page reaches
+   Go only through `WidgetBridge`; every method that reads, runs, opens or changes something
+   first goes through one check (`bridgeAllows`) that resolves the calling page to what
+   OmaCove created it for – never to an id the page passes. `Hello`, `Dispatch`, `Refresh`
+   (and `Run`) need a page created for that widget whose code it was given, and the widget's
+   code allowed as it is now. `Move`, `ToggleDesktop`, `OnDesktop` and `SidebarStudio` (from a
+   widget page) only change or read the page's own widget and run nothing, so they also work
+   for a held widget (to take it off the desktop). `Open` (no id) needs a widget page whose
+   code is all allowed, and opens only `http(s)://` and `mailto:`. Global calls belong to
+   OmaCove's own host pages, bound by their own token kind: `SidebarHello`, `SidebarOpen`,
+   `SidebarPeek` and `SidebarStudio` at any widget only from the sidebar page (no widget code
+   runs there); `SetDesktopMode` and `Regions` only from a desktop layer. A widget page's
+   token cannot load the sidebar or a desktop layer, nor the other way round. `Log` only
+   writes a shortened line to the log.
 
 ## Network (fetch) – decision
 
@@ -72,9 +86,10 @@ addresses the code names.
   anywhere; the approval is the user's judgement of that code. URLs built at runtime are not
   listed in the review box.
 - Widgets that share a desktop page share a JS context: approved widget A can read widget B's
-  state there and call `run()` as B – with only the vault variables both are granted. A
-  widget whose page-side `run()` needs its own vault variables should not share the desktop
-  with widgets that lack them (its command and engine-side `run()` are unaffected).
+  state there and call `run()` (or `Refresh`, `Move`, `ToggleDesktop`, `SetDesktopMode`) as
+  B – with only the vault variables both are granted. A widget whose page-side `run()` needs
+  its own vault variables should not share the desktop with widgets that lack them (its
+  command and engine-side `run()` are unaffected).
 - The "trust the folder" setting runs unapproved code (without vault values) – including its
   network access.
 - Data files a widget imports may change without a new approval (they hold no code).
@@ -88,6 +103,8 @@ addresses the code names.
 
 OmaCove binds every widget page to its widget(s) when it creates the page: the page's URL
 carries a one-time random token, and the first page that loads it owns it. Only that page
-gets the widget's document, code, state and `run()` – a widget's code cannot load another
-widget's page or code into its own page to act as that widget, and a call from an unknown
-page is refused.
+gets the widget's document, code, state and bridge calls (`run()` and the others, rule 8) –
+a widget's code cannot load another widget's page or code into its own page to act as that
+widget, and a call from an unknown page is refused. Tokens are released when their page
+closes (swept with the next page OmaCove creates); of tokens no page has loaded yet at most
+256 are kept, the oldest go first.

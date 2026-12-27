@@ -30,8 +30,8 @@ sidebar, dashboard tile, popover). The UI is German and English (see Language).
   `de.diver80.omamac`. Don't rename these without a migration.
 
 ## Security
-The rules below are what every change must hold. Where the code on this branch does not hold one yet, it is listed under "Known
-gaps"; never add a new one.
+The rules below are what every change must hold. Where the code on this branch does not hold one yet, list it under "Known gaps"
+(with its issue); never add a new one.
 
 - **Widget commands run with your rights:** `runWidgetShell` (`widget_engine.go`) runs `scriptShell() -c <command>` in the widget folder with
   the vault variables its approval grants as environment variables and a timeout (`commandTimeout`). Treat every command and every `run()` string
@@ -53,19 +53,20 @@ gaps"; never add a new one.
   (`vaultFor` needs the approval of exactly that code).
 - **Web views run widget JavaScript:** a page reaches Go only through `WidgetBridge` (`mygo.BindAs("OmaCove", …)`). Each page is
   bound to its widget(s) when OmaCove creates it, by a one-time token in its URL (`claimPage`, `pageServes` in
-  `widget_engine.go`); a foreign page gets 403 for the widget's document and bundle. `Run` acts only for the page's own widget
-  and its approval; a desktop page shared by several widgets gets only the vault variables all of them are granted. Every
-  bridge method that reads, runs, opens or changes something must do the same (never trust an id the page passes). `Open`
-  (`openURL`) only opens `http(s)://` and `mailto:`. `fetch()` in the goja engine allows only `http(s)://`. Never pass vault
-  values into a page or into `initialState`.
+  `widget_engine.go`); a foreign page gets 403 for the widget's document and bundle. Every bridge method that reads, runs,
+  opens or changes something starts with the one check `bridgeAllows` (`Run`: `pageCallers`), which resolves the calling page
+  to what OmaCove created it for and never trusts an id the page passes: `Hello`, `Dispatch`, `Refresh`, `Run` need the page's
+  own widget, its code given to that page and allowed now; `Move`, `ToggleDesktop`, `OnDesktop`, `SidebarStudio` the page's own
+  widget (they run nothing); `Open` a page whose widget code is all allowed. Global calls are host-only: the sidebar page
+  (`hostSidebar`: `SidebarHello`, `SidebarOpen`, `SidebarPeek`, `SidebarStudio` at any widget) and the desktop layer
+  (`hostDesktop`: `SetDesktopMode`, `Regions`) get their own token kind (`mintHost`/`claimHost`). A new bridge method goes
+  through `bridgeAllows` and into the table test in `widget_bridge_ownership_test.go`. A desktop page shared by several widgets
+  gets only the vault variables all of them are granted. Tokens are released when their page closes (`pageGone`, swept in
+  `mintHost`); above 256 unclaimed tokens the oldest go. `Open` (`openURL`) only opens `http(s)://` and `mailto:`. `fetch()`
+  in the goja engine allows only `http(s)://`. Never pass vault values into a page or into `initialState`.
 - **Files stay in the widget folder:** imports (`widget_compile.go`) and the `files/` route resolve symlinks and refuse anything
   outside the folder and OmaCove's vault, approvals and config; widgets import only runtime modules and data files.
-- **Known gaps on this branch (#17):** here the code does not yet hold the rules above:
-  - the `WidgetBridge` methods besides `Run` trust the `id` the page passes: `Hello` (it can read another widget's state),
-    `Dispatch`, `Refresh`, `Move`, `Open`, `SetDesktopMode` (`widget_engine.go`) and `ToggleDesktop`, `SidebarOpen`,
-    `SidebarStudio`, `SidebarPeek` (`sidebar.go`) act for any widget without an id/approval check.
-
-  The PR that fixes these updates this section in the same PR: it removes the gaps and states the model it puts in place.
+- **Known gaps:** none. The PR that fixes a gap updates this section in the same PR.
 - **Vault values never reach an AI prompt:** the AI and agents get names and descriptions only (`credentialCatalogText`, `omacove vars`).
   `omacove check` hands a widget only its granted variables (`onlyVariables` + `vaultFor`, `cli.go`). Values live in ONE
   Keychain / Secret Service item (`secrets.go`), in the 0600 vault file only as fallback. Export/share carries names only.

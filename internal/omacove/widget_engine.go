@@ -63,26 +63,53 @@ type widgetEngine struct {
 	tokens  map[string]*pageGrant          // token → the widgets it binds a page to
 	bound   map[*mygo.Page]*pageGrant      // page → the grant it was created with
 	bundles map[*mygo.Page]map[string]bool // page → the widgets whose code it was given (only grows)
+	seq     uint64                         // order of minted tokens: the oldest open one goes first
 }
+
+// pageHost is what OmaCove created a page as, besides a widget's own page: the sidebar
+// strip and the desktop layer are OmaCove's own pages and may make calls that are global
+// for them (open any widget from the strip, switch the desktop mode).
+type pageHost string
+
+const (
+	hostNone    pageHost = ""        // a widget's own page (tile, popover, flyout, preview, window)
+	hostSidebar pageHost = "sidebar" // the sidebar strip: no widget's code runs in it
+	hostDesktop pageHost = "desktop" // a desktop layer: OmaCove's page around the widgets of a display
+)
 
 // pageGrant is the set of widgets one page was created for.
 type pageGrant struct {
 	token string
 	ids   map[string]bool
+	host  pageHost
+	seq   uint64
 	page  *mygo.Page // the page that claimed it; nil until then
 }
 
 // maxOpenPageTokens bounds the tokens minted for pages that never loaded.
 const maxOpenPageTokens = 256
 
+// pageGone reports whether page pg was closed (its window or web view destroyed). A
+// variable so that tests can use pages without a window.
+var pageGone = func(pg *mygo.Page) bool {
+	if wv := pg.WebView(); wv != nil {
+		return wv.IsDestroyed()
+	}
+	w := pg.Window()
+	return w == nil || w.IsDestroyed()
+}
+
 // mintPage returns a new token that binds the page created with it to the widgets ids.
-func (e *widgetEngine) mintPage(ids []string) string {
+func (e *widgetEngine) mintPage(ids []string) string { return e.mintHost(hostNone, ids) }
+
+// mintHost returns a new token that binds the page created with it to host and the widgets ids.
+func (e *widgetEngine) mintHost(host pageHost, ids []string) string {
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		panic(err) // no randomness: nothing safe to hand out
 	}
 	tok := hex.EncodeToString(raw[:])
-	g := &pageGrant{token: tok, ids: map[string]bool{}}
+	g := &pageGrant{token: tok, ids: map[string]bool{}, host: host}
 	for _, id := range ids {
 		g.ids[id] = true
 	}
@@ -91,32 +118,76 @@ func (e *widgetEngine) mintPage(ids []string) string {
 	if e.tokens == nil {
 		e.tokens = map[string]*pageGrant{}
 	}
-	open := 0
-	for t, og := range e.tokens {
-		if og.page == nil {
-			open++
-			if open > maxOpenPageTokens {
-				delete(e.tokens, t)
-			}
-		}
-	}
+	e.sweepLocked()
+	e.seq++
+	g.seq = e.seq
 	e.tokens[tok] = g
 	return tok
+}
+
+// sweepLocked forgets the pages that were closed and, beyond maxOpenPageTokens tokens no
+// page claimed yet, the oldest of those (leaving room for the one minted now). e.mu is held.
+func (e *widgetEngine) sweepLocked() {
+	for pg := range e.bound {
+		if pageGone(pg) {
+			e.releaseLocked(pg)
+		}
+	}
+	var open []*pageGrant
+	for _, g := range e.tokens {
+		if g.page == nil {
+			open = append(open, g)
+		}
+	}
+	if n := len(open) - (maxOpenPageTokens - 1); n > 0 {
+		sort.Slice(open, func(i, j int) bool { return open[i].seq < open[j].seq })
+		for _, g := range open[:n] {
+			delete(e.tokens, g.token)
+		}
+	}
+}
+
+// releasePage forgets page pg: its token, its grant and the code it was given. Called
+// when its window closes; pages of web views are swept once they are destroyed.
+func (e *widgetEngine) releasePage(pg *mygo.Page) {
+	if e == nil || pg == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.releaseLocked(pg)
+}
+
+func (e *widgetEngine) releaseLocked(pg *mygo.Page) {
+	if g := e.bound[pg]; g != nil {
+		delete(e.tokens, g.token)
+	}
+	delete(e.bound, pg)
+	delete(e.bundles, pg)
+	for _, wr := range e.runs {
+		delete(wr.pages, pg)
+	}
 }
 
 // claimPage binds page pg to the widgets of token tok: the first page that presents a
 // token owns it, and only that page may present it again (a reload). Presenting a new
 // token rebinds the page (OmaCove loaded new content into it) and forgets its old token
-// and the code it was given. ok is false for an unknown page or token, or a token
-// another page owns.
+// and the code it was given. ok is false for an unknown page or token, or a token another
+// page owns.
 func (e *widgetEngine) claimPage(pg *mygo.Page, tok string) (map[string]bool, bool) {
+	return e.claimHost(pg, tok, hostNone)
+}
+
+// claimHost is claimPage for a route that serves the page of host: a token minted as
+// another host is refused (a widget's page cannot turn itself into the sidebar).
+func (e *widgetEngine) claimHost(pg *mygo.Page, tok string, want pageHost) (map[string]bool, bool) {
 	if e == nil || pg == nil || tok == "" {
 		return nil, false
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	g := e.tokens[tok]
-	if g == nil || (g.page != nil && g.page != pg) {
+	if g == nil || (g.page != nil && g.page != pg) || g.host != want {
 		return nil, false
 	}
 	if e.bound == nil {
@@ -133,6 +204,76 @@ func (e *widgetEngine) claimPage(pg *mygo.Page, tok string) (map[string]bool, bo
 		g.page = pg
 	}
 	return g.ids, true
+}
+
+// bridgeNeed is what a WidgetBridge call needs of the page that makes it.
+type bridgeNeed struct {
+	widget   string   // it acts for this widget: the page must have been created for it
+	approved bool     // and the widget's code must be allowed and run in that page
+	anyCode  bool     // it acts for the page's widgets (no id): all code in the page allowed
+	host     pageHost // or: it is global for this host, and only the host's page may make it
+}
+
+// bridgeAllows is the one check every WidgetBridge method that reads, runs, opens or
+// changes something makes first: it resolves the calling page to what OmaCove created it
+// for (never to an id the page passes) and refuses anything else. An unknown page is
+// refused (fail closed).
+func (a *App) bridgeAllows(ctx context.Context, method string, n bridgeNeed) error {
+	pg := callerPage(ctx)
+	e := a.eng
+	if e == nil || pg == nil {
+		return a.bridgeRefused(method, n, "unknown page")
+	}
+	e.mu.Lock()
+	g := e.bound[pg]
+	var host pageHost
+	var serves, given bool
+	var code []string
+	if g != nil {
+		host = g.host
+		serves = host != hostSidebar && n.widget != "" && g.ids[n.widget]
+		given = e.bundles[pg][n.widget]
+		for id := range e.bundles[pg] {
+			code = append(code, id)
+		}
+	}
+	e.mu.Unlock()
+	switch {
+	case g == nil:
+		return a.bridgeRefused(method, n, "page not created by OmaCove")
+	case n.host != hostNone && host == n.host:
+		return nil
+	case n.widget != "":
+		if !serves {
+			return a.bridgeRefused(method, n, "page not created for this widget")
+		}
+		if n.approved && (!given || !a.widgetCodeAllowed(n.widget)) {
+			return a.bridgeRefused(method, n, "widget not allowed")
+		}
+		return nil
+	case n.anyCode:
+		if host == hostSidebar || len(code) == 0 {
+			return a.bridgeRefused(method, n, "no widget code runs in this page")
+		}
+		for _, id := range code {
+			if !a.widgetCodeAllowed(id) {
+				return a.bridgeRefused(method, n, "widget "+id+" not allowed")
+			}
+		}
+		return nil
+	}
+	return a.bridgeRefused(method, n, "only for OmaCove's "+string(n.host)+" page")
+}
+
+// widgetCodeAllowed reports whether widget id's code is loaded and allowed as it is now.
+func (a *App) widgetCodeAllowed(id string) bool {
+	wr := a.eng.get(id)
+	return wr != nil && !wr.held && a.widgetAllowed(id, wr.fp)
+}
+
+func (a *App) bridgeRefused(method string, n bridgeNeed, why string) error {
+	logf("widget", "%s(%s) refused – %s", method, n.widget, why)
+	return errors.New(method + " refused: " + why)
 }
 
 // noteBundle remembers that page pg was given the code of widget id (it was allowed then).
@@ -162,7 +303,7 @@ func (e *widgetEngine) pageServes(pg *mygo.Page, id string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	g := e.bound[pg]
-	return g != nil && g.ids[id]
+	return g != nil && g.host != hostSidebar && g.ids[id]
 }
 
 // pageCallers tells who may be behind a call of page pg in the name of widget id: ok only
@@ -631,8 +772,8 @@ type widgetRect struct {
 func (b *WidgetBridge) Hello(ctx context.Context, id string) (json.RawMessage, error) {
 	a := b.a
 	pg := callerPage(ctx)
-	if !a.engine().pageServes(pg, id) {
-		return nil, errors.New("this page does not show widget " + id) // its state is not for others
+	if err := a.bridgeAllows(ctx, "Hello", bridgeNeed{widget: id, approved: true}); err != nil {
+		return nil, err // its state is not for others
 	}
 	var st []byte
 	mygo.RunOnMain(func() {
@@ -682,11 +823,8 @@ func (a *App) runFromPage(pg *mygo.Page, id, cmd string) (string, error) {
 
 // Dispatch hands an event of a page to the widget's updateState.
 func (b *WidgetBridge) Dispatch(ctx context.Context, id string, event json.RawMessage) error {
-	if b.a.eng == nil {
-		return nil
-	}
-	if !b.a.eng.pageServes(callerPage(ctx), id) {
-		return errors.New("this page does not show widget " + id)
+	if err := b.a.bridgeAllows(ctx, "Dispatch", bridgeNeed{widget: id, approved: true}); err != nil {
+		return err
 	}
 	wr := b.a.eng.get(id)
 	if wr == nil || wr.logic == nil {
@@ -700,17 +838,33 @@ func (b *WidgetBridge) Log(id, msg string) {
 	logf("widget", "%s (page): %s", id, truncateStr(msg, 400))
 }
 
-// Refresh runs the widget's command now.
-func (b *WidgetBridge) Refresh(id string) { b.a.refreshWidget(id) }
+// Refresh runs the widget's command now: only the page's own, allowed widget.
+func (b *WidgetBridge) Refresh(ctx context.Context, id string) error {
+	if err := b.a.bridgeAllows(ctx, "Refresh", bridgeNeed{widget: id, approved: true}); err != nil {
+		return err
+	}
+	b.a.refreshWidget(id)
+	return nil
+}
 
 // Open opens a link of a widget in the browser.
-func (b *WidgetBridge) Open(url string) { b.a.openURL(url) }
+// Only a widget page whose code is all allowed may (openURL itself takes only http(s) and mailto).
+func (b *WidgetBridge) Open(ctx context.Context, url string) error {
+	if err := b.a.bridgeAllows(ctx, "Open", bridgeNeed{anyCode: true}); err != nil {
+		return err
+	}
+	b.a.openURL(url)
+	return nil
+}
 
 // Regions tells the desktop layer where its widgets are: only there it takes the mouse.
-func (b *WidgetBridge) Regions(ctx context.Context, rects []widgetRect) {
+func (b *WidgetBridge) Regions(ctx context.Context, rects []widgetRect) error {
+	if err := b.a.bridgeAllows(ctx, "Regions", bridgeNeed{host: hostDesktop}); err != nil {
+		return err
+	}
 	w := mygo.CallerWindow(ctx)
 	if w == nil {
-		return
+		return nil
 	}
 	out := make([]mygo.Rectangle, 0, len(rects))
 	for _, r := range rects {
@@ -720,11 +874,16 @@ func (b *WidgetBridge) Regions(ctx context.Context, rects []widgetRect) {
 	mygo.RunOnMain(func() {
 		a.setDesktopLayerRects(w, out)
 	})
+	return nil
 }
 
 // Move keeps where the user put a widget on the desktop (⌥-drag or edit mode).
-func (b *WidgetBridge) Move(id string, x, y int) {
+// It changes only where the page's own widget sits (also a held one: it runs nothing).
+func (b *WidgetBridge) Move(ctx context.Context, id string, x, y int) error {
 	a := b.a
+	if err := a.bridgeAllows(ctx, "Move", bridgeNeed{widget: id}); err != nil {
+		return err
+	}
 	a.updateUI(func() {
 		p := a.findPanel(id)
 		if p == nil {
@@ -734,14 +893,20 @@ func (b *WidgetBridge) Move(id string, x, y int) {
 		_ = SavePanel(a.Config.PanelsDir, p)
 		a.refreshDesktopLayerKey(p)
 	})
+	return nil
 }
 
 // SetDesktopMode switches the desktop overlay between normal, peek and edit mode.
-func (b *WidgetBridge) SetDesktopMode(peek, edit bool) {
+// Global for the desktop: only a desktop layer page may.
+func (b *WidgetBridge) SetDesktopMode(ctx context.Context, peek, edit bool) error {
 	a := b.a
+	if err := a.bridgeAllows(ctx, "SetDesktopMode", bridgeNeed{host: hostDesktop}); err != nil {
+		return err
+	}
 	mygo.RunOnMain(func() {
 		a.setDesktopMode(peek, edit)
 	})
+	return nil
 }
 
 // ---- omacove:// ----
@@ -767,7 +932,7 @@ func (a *App) widgetURL(id, mode, version string) string {
 
 // desktopURL is the desktop layer page of display n, bound to the widgets ids.
 func (a *App) desktopURL(n int, key string, ids []string) string {
-	tok := a.engine().mintPage(ids)
+	tok := a.engine().mintHost(hostDesktop, ids)
 	return fmt.Sprintf("%s://w/desktop/%d?v=%s&t=%s", widgetScheme, n, url.QueryEscape(key), tok)
 }
 
@@ -808,6 +973,11 @@ func (a *App) serveWidgets(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(doc))
 	case p == "sidebar":
+		if _, ok := a.eng.claimHost(callerPage(r.Context()), r.URL.Query().Get("t"), hostSidebar); !ok {
+			logf("widget", "sidebar: page refused – not created as the sidebar")
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		var doc string
 		mygo.RunOnMain(func() { doc = a.sidebarDocument() })
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -815,7 +985,7 @@ func (a *App) serveWidgets(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "desktop/"):
 		var n int
 		fmt.Sscanf(strings.TrimPrefix(p, "desktop/"), "%d", &n)
-		grant, ok := a.eng.claimPage(callerPage(r.Context()), r.URL.Query().Get("t"))
+		grant, ok := a.eng.claimHost(callerPage(r.Context()), r.URL.Query().Get("t"), hostDesktop)
 		if !ok {
 			logf("widget", "desktop %d: page refused – not created as this layer", n)
 			http.Error(w, "forbidden", http.StatusForbidden)
