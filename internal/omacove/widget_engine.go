@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 )
 
 // The widget engine runs the JSX widgets: per widget a loop that runs its command as
@@ -751,7 +752,7 @@ func InstallWidgetEngine(a *App) {
 		a.eng = &widgetEngine{runs: map[string]*widgetRun{}}
 	}
 	mygo.BindAs("OmaCove", &WidgetBridge{a: a})
-	if err := mygo.Protocol.HandleFunc(widgetScheme, a.serveWidgets); err != nil {
+	if err := protocol.HandleFunc(widgetScheme, a.serveWidgets); err != nil {
 		logf("widget", "omamac:// not registered: %v", err)
 	}
 }
