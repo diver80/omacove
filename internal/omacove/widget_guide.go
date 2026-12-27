@@ -67,6 +67,8 @@ Exports (all optional except render):
 - `+"`meta`"+`: `+"`title`, `icon`, `subtitle`, `size`"+` (dashboard tile: small, medium, tall or wide) and
   `+"`vault`"+`: the vault variables the command and run() calls use, e.g. `+"`vault: [\"JIRA_X_API_TOKEN\"]`"+` – a fixed list of strings (OmaCove reads it from the text; computed values grant nothing).
   A widget gets only these, and only after the user allowed its code in OmaCove.
+  Optional `+"`data: \"omacove-data/1\"`"+` (with `+"`strings`, `actions`"+`): a data widget whose literal command prints
+  status, badge, metrics, rows as JSON; `+"`omacove export --owl <id>.jsx`"+` makes an omalauncher widget of it (docs/EXCHANGE.md in the OmaCove repo).
 
 Approval: a new or changed widget file – also one OmaCove's AI wrote – runs nothing (no
 command, no run(), no JavaScript, no fetch) until the user allows exactly that code in OmaCove.

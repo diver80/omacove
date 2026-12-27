@@ -54,6 +54,7 @@ func staticVault(src string) vaultDecl {
 type jsTok struct {
 	kind byte // 'i' identifier, 's' plain string, 't' template with ${…}, 'p' punctuation, 'n' other
 	text string
+	pos  int // the rune offset where the token starts in the source
 }
 
 // lexJS splits JavaScript into the tokens parseStaticVault needs: comments are skipped,
@@ -77,13 +78,23 @@ func lexJS(src string) []jsTok {
 			}
 			i += 2
 		case c == '"' || c == '\'' || c == '`':
-			q := c
+			q, start := c, i
 			var b strings.Builder
 			kind := byte('s')
 			i++
 			for i < len(r) && r[i] != q {
 				if r[i] == '\\' && i+1 < len(r) {
-					b.WriteRune(r[i+1])
+					switch e := r[i+1]; e {
+					case 'n':
+						b.WriteRune('\n')
+					case 't':
+						b.WriteRune('\t')
+					case 'r':
+						b.WriteRune('\r')
+					case '\n': // a line continuation
+					default:
+						b.WriteRune(e)
+					}
 					i += 2
 					continue
 				}
@@ -97,22 +108,22 @@ func lexJS(src string) []jsTok {
 				i++
 			}
 			i++
-			out = append(out, jsTok{kind: kind, text: b.String()})
+			out = append(out, jsTok{kind: kind, text: b.String(), pos: start})
 		case c == '_' || c == '$' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'):
 			j := i
 			for j < len(r) && (r[j] == '_' || r[j] == '$' || (r[j] >= 'a' && r[j] <= 'z') || (r[j] >= 'A' && r[j] <= 'Z') || (r[j] >= '0' && r[j] <= '9')) {
 				j++
 			}
-			out = append(out, jsTok{kind: 'i', text: string(r[i:j])})
+			out = append(out, jsTok{kind: 'i', text: string(r[i:j]), pos: i})
 			i = j
 		case c == '.' && i+2 < len(r) && r[i+1] == '.' && r[i+2] == '.':
-			out = append(out, jsTok{kind: 'p', text: "..."})
+			out = append(out, jsTok{kind: 'p', text: "...", pos: i})
 			i += 3
 		case strings.ContainsRune("{}[](),:;=?", c):
-			out = append(out, jsTok{kind: 'p', text: string(c)})
+			out = append(out, jsTok{kind: 'p', text: string(c), pos: i})
 			i++
 		default:
-			out = append(out, jsTok{kind: 'n', text: string(c)})
+			out = append(out, jsTok{kind: 'n', text: string(c), pos: i})
 			i++
 		}
 	}

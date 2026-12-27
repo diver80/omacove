@@ -22,6 +22,12 @@ const cliUsage = `usage: omacove [-config file] <command>
                           status; exit code 1 when the widget fails
   vars                    the variables widgets get (names and descriptions, never values)
   log [-n 40] [id]        OmaCove's recent log lines, of one widget when an id is given
+  export --owl <widget.jsx> [-o file.owl]
+                          a data widget (meta.data "omacove-data/1") as an omalauncher
+                          OWL widget; see docs/EXCHANGE.md
+  import --owl <file.owl> [-o file.jsx]
+                          an OWL widget made by export (its template) as a new widget
+                          in the widget folder; OmaCove asks before it runs
   bar install             Linux (Omarchy): the menu bar items on the top bar, with text
   open [N | studio]       Linux: open the launcher, the Nth menu bar item or the main window
                           of the running app (or start it)
@@ -68,6 +74,10 @@ func RunCLI(configPath string, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, l)
 		}
 		return 0
+	case "export":
+		return cliExport(configPath, args[1:], stdout, stderr)
+	case "import":
+		return cliImport(configPath, args[1:], stdout, stderr)
 	case "bar":
 		return cliBar(configPath, args[1:], false, stdout, stderr)
 	case "waybar":
