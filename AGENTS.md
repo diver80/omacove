@@ -34,32 +34,40 @@ The rules below are what every change must hold. Where the code on this branch d
 gaps"; never add a new one.
 
 - **Widget commands run with your rights:** `runWidgetShell` (`widget_engine.go`) runs `scriptShell() -c <command>` in the widget folder with
-  the vault and Jira credentials as environment variables and a timeout (`commandTimeout`). Treat every command and every `run()` string
+  the vault variables its approval grants as environment variables and a timeout (`commandTimeout`). Treat every command and every `run()` string
   as untrusted input.
-- **Approve before first run:** a widget written outside OmaCove (a coding agent, an editor, a copied file) runs its `command` and its `run()` calls
-  only after the user allowed it (`widgetAllowed`, `approvals` in `panel_watch.go`: fingerprint of the file, stored in
-  `approved-commands.json` next to the config, outside the widget folder). A changed file is held again. Exceptions: what OmaCove wrote
-  itself (`ownWrites`) or the user made in OmaCove (a template or gallery widget, an import there) and the opt-in setting "Run changed
-  widgets without asking" (`Config.TrustWidgetFolder`). Every path that runs a command – the engine's loop, `WidgetBridge.Run` from a
-  page, `runWidgetCommand`, a check while the AI writes a widget – goes through `widgetAllowed`; never add one around it. The one
-  deliberate exception is `omacove check`, which runs a file once because its caller asked for it – with only the variables the widget
-  names, never as a way for the app or a page to run code.
-- **Web views run widget JavaScript:** a page reaches Go only through `WidgetBridge` (`mygo.BindAs("OmaCove", …)`). Every bridge method
-  that runs, opens or changes something must check that the widget id is the page's own (never trust an id the page passes) and its
-  approval. This holds for sidebar and desktop methods too (`ToggleDesktop`, `Move`): a page acts only on its own widget.
-  `Open` (`openURL`) only opens `http(s)://` and `mailto:`, never files or commands.
-  `fetch()` in the goja engine allows only `http(s)://`. Never pass vault values into a page or into `initialState`.
-- **Known gaps on this branch (#15 fixes the AI check and `Run`; the rest is #17):** here the code does not yet hold the rules above:
-  - the AI check runs the AI-written `command` and its `run()` calls with vault values before any approval (`ai.go:656` `writeWidget`
-    → `checkWidget` → `runWidgetShell` in `widget_check.go`);
-  - the `WidgetBridge` methods trust the `id` the page passes: `Run` (one widget's page can run with another's approval), `Hello`
-    (it can read another widget's state), `Dispatch`, `Refresh`, `Move`, `Open`, `SetDesktopMode` (`widget_engine.go`) and
-    `ToggleDesktop`, `SidebarOpen`, `SidebarStudio`, `SidebarPeek` (`sidebar.go`) act for any widget without an id/approval check;
-  - with `Config.TrustWidgetFolder` on, widgets run with the vault values.
+- **Approve before first run (model: `docs/SECURITY.md`):** a widget's approval is the fingerprint of its whole `.jsx` file
+  (`commandFingerprint`, `approvals` in `panel_watch.go`, stored in `approved-commands.json` next to the config, outside the widget
+  folder) and covers exactly the version the review box showed (`allowPanelShown`: if the file changed meanwhile, nothing is
+  allowed). Nothing runs before that – not what the built-in AI writes or refines, not a file an agent or editor writes, not an
+  import, not a restored AI step; until then OmaCove loads no logic, runs no command and serves no bundle. Only OmaCove's own
+  templates are allowed as delivered (`shipped`). The AI's own check is dry (`checkWidgetMode` with `dry`): compile, load and
+  render, no `command`, `run()`, `fetch()` or vault. Every path that runs a command – the engine's loop, `WidgetBridge.Run`,
+  `runWidgetCommand` – goes through `widgetAllowed`; never add one around it. `omacove check` runs a file once because its
+  caller asked; real vault values only for an allowed file in the widget folder and only its grant, otherwise placeholders.
+- **Vault per widget:** a widget gets only the variables in its static `meta.vault` (a literal list, read from the text, never by
+  running it; computed values grant nothing), stored with the shown fingerprint in `approved-vault.json` (`vaultFor`,
+  `widgetVaultEnv`). Without `meta.vault`: the names its code uses, fixed at approval. Approvals from before the grants are
+  migrated once to the names the code and the local scripts it calls inside the widget folder use – never the whole vault.
+- **"Run changed widgets without asking"** (`Config.TrustWidgetFolder`) runs unapproved code, but **without any vault value**
+  (`vaultFor` needs the approval of exactly that code).
+- **Web views run widget JavaScript:** a page reaches Go only through `WidgetBridge` (`mygo.BindAs("OmaCove", …)`). Each page is
+  bound to its widget(s) when OmaCove creates it, by a one-time token in its URL (`claimPage`, `pageServes` in
+  `widget_engine.go`); a foreign page gets 403 for the widget's document and bundle. `Run` acts only for the page's own widget
+  and its approval; a desktop page shared by several widgets gets only the vault variables all of them are granted. Every
+  bridge method that reads, runs, opens or changes something must do the same (never trust an id the page passes). `Open`
+  (`openURL`) only opens `http(s)://` and `mailto:`. `fetch()` in the goja engine allows only `http(s)://`. Never pass vault
+  values into a page or into `initialState`.
+- **Files stay in the widget folder:** imports (`widget_compile.go`) and the `files/` route resolve symlinks and refuse anything
+  outside the folder and OmaCove's vault, approvals and config; widgets import only runtime modules and data files.
+- **Known gaps on this branch (#17):** here the code does not yet hold the rules above:
+  - the `WidgetBridge` methods besides `Run` trust the `id` the page passes: `Hello` (it can read another widget's state),
+    `Dispatch`, `Refresh`, `Move`, `Open`, `SetDesktopMode` (`widget_engine.go`) and `ToggleDesktop`, `SidebarOpen`,
+    `SidebarStudio`, `SidebarPeek` (`sidebar.go`) act for any widget without an id/approval check.
 
   The PR that fixes these updates this section in the same PR: it removes the gaps and states the model it puts in place.
 - **Vault values never reach an AI prompt:** the AI and agents get names and descriptions only (`credentialCatalogText`, `omacove vars`).
-  `omacove check` hands a widget only the variables its source names (`onlyVariables` + `panelVariables`, `cli.go`). Values live in ONE
+  `omacove check` hands a widget only its granted variables (`onlyVariables` + `vaultFor`, `cli.go`). Values live in ONE
   Keychain / Secret Service item (`secrets.go`), in the 0600 vault file only as fallback. Export/share carries names only.
 - **Never print secrets:** logs, `omacove check` output, errors, tests and chat show `$NAME`, never a value (`maskSecrets`, `applog.go`,
   `maskingWriter` in `cli.go`). Claude Code's login (`agent_usage.go`) goes only to Anthropic, never stored or logged.

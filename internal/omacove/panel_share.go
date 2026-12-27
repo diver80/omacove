@@ -46,12 +46,18 @@ type ShareCheck struct {
 func (c ShareCheck) Blocked() bool { return len(c.Leaks) > 0 || len(c.Tokens) > 0 }
 
 var (
-	// $NAME / ${NAME} in shell, os.environ.get("NAME") / os.environ["NAME"] / os.getenv("NAME") in Python
+	// The names a command or script uses: $NAME / ${NAME} in shell, os.environ.get("NAME") /
+	// os.environ["NAME"] / os.getenv("NAME") in Python, os.Getenv("NAME") in Go,
+	// process.env.NAME / process.env["NAME"] in Node, ENV["NAME"] in Ruby, ENVIRON["NAME"] in
+	// awk, printenv NAME. (A quote may be escaped: the command sits in a JS string of a widget.)
 	varRefRes = []*regexp.Regexp{
-		regexp.MustCompile(`\$\{?([A-Z][A-Z0-9_]{2,})\}?`),
-		// (a quote may be escaped: the command sits in a JS string of a widget)
-		regexp.MustCompile(`environ(?:\.get\(|\[)\s*\\?['"]([A-Z][A-Z0-9_]{2,})\\?['"]`),
-		regexp.MustCompile(`getenv\(\s*\\?['"]([A-Z][A-Z0-9_]{2,})\\?['"]`),
+		regexp.MustCompile(`\$\{?([A-Z][A-Z0-9_]+)\}?`),
+		regexp.MustCompile(`environ(?:\.get\(|\[)\s*\\?['"]([A-Z][A-Z0-9_]+)\\?['"]`),
+		regexp.MustCompile(`[gG]etenv\(\s*\\?['"]([A-Z][A-Z0-9_]+)\\?['"]`),
+		regexp.MustCompile(`process\.env\.([A-Z][A-Z0-9_]+)`),
+		regexp.MustCompile(`process\.env\[\s*\\?['"]([A-Z][A-Z0-9_]+)\\?['"]`),
+		regexp.MustCompile(`\b(?:ENV|ENVIRON)\[\s*\\?['"]([A-Z][A-Z0-9_]+)\\?['"]`),
+		regexp.MustCompile(`\bprintenv\s+([A-Z][A-Z0-9_]+)`),
 	}
 	urlRe    = regexp.MustCompile(`https?://[^\s'"<>()\\]+`)
 	tokenRes = []*regexp.Regexp{
@@ -254,17 +260,24 @@ func ParseShareBundle(data []byte) (*ShareBundle, error) {
 		return nil, errors.New(T("die Datei enthält keine Widgets"))
 	}
 	b.Panels = ok
-	if len(b.Variables) == 0 { // bare panel JSON: work them out
-		seen := map[string]bool{}
-		for _, p := range ok {
-			for _, v := range panelVariables(p) {
-				if !seen[v] {
-					seen[v] = true
-					b.Variables = append(b.Variables, CredentialMeta{Name: v})
-				}
+	// the variables the widgets will get, worked out from their code – not the list the file
+	// claims (kept only for its descriptions)
+	desc := map[string]string{}
+	for _, m := range b.Variables {
+		desc[m.Name] = m.Description
+	}
+	b.Variables = nil
+	seen := map[string]bool{}
+	for _, p := range ok {
+		vars, _ := widgetVaultVars(p)
+		for _, v := range vars {
+			if !seen[v] {
+				seen[v] = true
+				b.Variables = append(b.Variables, CredentialMeta{Name: v, Description: desc[v]})
 			}
 		}
 	}
+	sort.Slice(b.Variables, func(i, j int) bool { return b.Variables[i].Name < b.Variables[j].Name })
 	return &b, nil
 }
 

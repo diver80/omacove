@@ -520,9 +520,9 @@ func (a *App) renderWidgetSettings() {
 						})
 						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 							trust := ui.NewSignal(false)
-							followState(a, trust, func() bool { return a.Config.TrustWidgetFolder })
+							followState(a, trust, func() bool { return a.Config.trustsFolder() })
 							ui.Switch(trust, "").Key("cfg-trust-folder").OnChange(a.do(func() {
-								a.Config.TrustWidgetFolder = trust.Peek()
+								a.Config.setTrustFolder(trust.Peek())
 								_ = SaveConfig(a.ConfigPath, a.Config)
 								a.syncAllPanelRuntimes()
 							}))

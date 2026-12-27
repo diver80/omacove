@@ -3,6 +3,7 @@ package omacove
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -35,6 +36,7 @@ const widgetScheme = "omacove"
 type widgetRun struct {
 	id    string
 	fp    string // the fingerprint of the source it runs (approvals)
+	held  bool   // its code is not allowed: nothing of it is loaded or run
 	code  *compiledWidget
 	logic *widgetLogic
 	err   string // why it does not run: a compile or load error
@@ -53,6 +55,135 @@ type widgetRun struct {
 type widgetEngine struct {
 	mu   sync.Mutex
 	runs map[string]*widgetRun
+
+	// Which widgets a page is for is fixed by OmaCove when it creates the page, never by
+	// what the page requests later: the URL it is created with carries a one-time token
+	// (mintPage) that binds the page that first presents it to those widgets (claimPage).
+	tokens  map[string]*pageGrant          // token → the widgets it binds a page to
+	bound   map[*mygo.Page]*pageGrant      // page → the grant it was created with
+	bundles map[*mygo.Page]map[string]bool // page → the widgets whose code it was given (only grows)
+}
+
+// pageGrant is the set of widgets one page was created for.
+type pageGrant struct {
+	token string
+	ids   map[string]bool
+	page  *mygo.Page // the page that claimed it; nil until then
+}
+
+// maxOpenPageTokens bounds the tokens minted for pages that never loaded.
+const maxOpenPageTokens = 256
+
+// mintPage returns a new token that binds the page created with it to the widgets ids.
+func (e *widgetEngine) mintPage(ids []string) string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		panic(err) // no randomness: nothing safe to hand out
+	}
+	tok := hex.EncodeToString(raw[:])
+	g := &pageGrant{token: tok, ids: map[string]bool{}}
+	for _, id := range ids {
+		g.ids[id] = true
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.tokens == nil {
+		e.tokens = map[string]*pageGrant{}
+	}
+	open := 0
+	for t, og := range e.tokens {
+		if og.page == nil {
+			open++
+			if open > maxOpenPageTokens {
+				delete(e.tokens, t)
+			}
+		}
+	}
+	e.tokens[tok] = g
+	return tok
+}
+
+// claimPage binds page pg to the widgets of token tok: the first page that presents a
+// token owns it, and only that page may present it again (a reload). Presenting a new
+// token rebinds the page (OmaCove loaded new content into it) and forgets its old token
+// and the code it was given. ok is false for an unknown page or token, or a token
+// another page owns.
+func (e *widgetEngine) claimPage(pg *mygo.Page, tok string) (map[string]bool, bool) {
+	if e == nil || pg == nil || tok == "" {
+		return nil, false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	g := e.tokens[tok]
+	if g == nil || (g.page != nil && g.page != pg) {
+		return nil, false
+	}
+	if e.bound == nil {
+		e.bound = map[*mygo.Page]*pageGrant{}
+	}
+	if old := e.bound[pg]; old != g {
+		if old != nil {
+			delete(e.tokens, old.token)
+		}
+		if e.bundles != nil {
+			delete(e.bundles, pg)
+		}
+		e.bound[pg] = g
+		g.page = pg
+	}
+	return g.ids, true
+}
+
+// noteBundle remembers that page pg was given the code of widget id (it was allowed then).
+func (e *widgetEngine) noteBundle(pg *mygo.Page, id string) {
+	if e == nil || pg == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if g := e.bound[pg]; g == nil || !g.ids[id] {
+		return
+	}
+	if e.bundles == nil {
+		e.bundles = map[*mygo.Page]map[string]bool{}
+	}
+	if e.bundles[pg] == nil {
+		e.bundles[pg] = map[string]bool{}
+	}
+	e.bundles[pg][id] = true
+}
+
+// pageServes reports whether page pg was created for widget id.
+func (e *widgetEngine) pageServes(pg *mygo.Page, id string) bool {
+	if e == nil || pg == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	g := e.bound[pg]
+	return g != nil && g.ids[id]
+}
+
+// pageCallers tells who may be behind a call of page pg in the name of widget id: ok only
+// when pg is known, was created for id and was given its code; others are the other widgets whose
+// code runs in the same page (the desktop layer shows all widgets of a display in one
+// page, one JavaScript context: any of them can call in the name of any other).
+func (e *widgetEngine) pageCallers(pg *mygo.Page, id string) (others []string, ok bool) {
+	if e == nil || pg == nil {
+		return nil, false // unknown caller: refused, never unchecked
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if g := e.bound[pg]; g == nil || !g.ids[id] || !e.bundles[pg][id] {
+		return nil, false
+	}
+	for o := range e.bundles[pg] {
+		if o != id {
+			others = append(others, o)
+		}
+	}
+	sort.Strings(others)
+	return others, true
 }
 
 func (e *widgetEngine) get(id string) *widgetRun {
@@ -137,9 +268,10 @@ func (a *App) ensureWidget(p *PanelSpec) *widgetRun {
 		a.eng = &widgetEngine{runs: map[string]*widgetRun{}}
 	}
 	fp := sourceFingerprint(p.Source)
+	held := !a.widgetAllowed(p.ID, fp)
 	a.eng.mu.Lock()
 	wr := a.eng.runs[p.ID]
-	if wr != nil && wr.fp == fp {
+	if wr != nil && wr.fp == fp && wr.held == held {
 		a.eng.mu.Unlock()
 		return wr
 	}
@@ -158,10 +290,13 @@ func (a *App) ensureWidget(p *PanelSpec) *widgetRun {
 
 	// Compile and load before publishing wr into a.eng.runs so concurrent callers
 	// (such as WidgetBridge.Dispatch) never observe a half-initialized widgetRun.
-	wr = &widgetRun{id: p.ID, fp: fp, pages: pages, kick: make(chan struct{}, 1)}
+	wr = &widgetRun{id: p.ID, fp: fp, held: held, pages: pages, kick: make(chan struct{}, 1)}
 	wr.code = compileWidget(a.Config.PanelsDir, p.ID+WidgetExt, p.Source)
 	var logic *widgetLogic
-	if wr.code.Err != nil {
+	if held {
+		// Not allowed yet: none of its code runs – not its top level, init or timers here,
+		// and its pages get no bundle (widgetBundleScript). Allowing it starts it.
+	} else if wr.code.Err != nil {
 		wr.err = wr.code.Err.Error()
 	} else if l, err := loadWidgetLogic(p.ID, wr.code.Code, a); err != nil {
 		wr.err = err.Error()
@@ -176,7 +311,7 @@ func (a *App) ensureWidget(p *PanelSpec) *widgetRun {
 
 	a.eng.mu.Lock()
 	if cur := a.eng.runs[p.ID]; cur != nil && cur != old {
-		if cur.fp == fp {
+		if cur.fp == fp && cur.held == held {
 			a.eng.mu.Unlock()
 			if logic != nil {
 				logic.close()
@@ -276,7 +411,7 @@ func (a *App) widgetRunOnce(wr *widgetRun, l *widgetLogic, shell string, isFunc 
 	switch {
 	case isFunc:
 		if err := l.runFunctionCommand(); err != nil {
-			runErr = err.Error()
+			runErr = withMigrationHint(err.Error(), a.approved.migrationHint(wr.id, wr.fp))
 		}
 	case shell != "":
 		if isMobile() {
@@ -288,7 +423,10 @@ func (a *App) widgetRunOnce(wr *widgetRun, l *widgetLogic, shell string, isFunc 
 			return
 		}
 		start := time.Now()
-		out, errText, exit := a.execWidgetShell(wr.id, shell)
+		out, errText, exit := a.execWidgetShell(wr.id, wr.fp, shell)
+		if exit != 0 {
+			errText = withMigrationHint(errText, a.approved.migrationHint(wr.id, wr.fp))
+		}
 		l.commandRan(out, errText)
 		run := panelRun{At: start, Duration: time.Since(start), Exit: exit, Output: maskSecrets(firstLines(out, 8, 200))}
 		if errText != "" && strings.TrimSpace(out) == "" {
@@ -329,10 +467,12 @@ func (a *App) afterWidgetRun(wr *widgetRun, l *widgetLogic, runErr string) {
 	})
 }
 
-// execWidgetShell runs a widget's command in the widgets folder, as Übersicht does, with
-// the vault's variables. It returns stdout, the error (stderr or exit code) and the exit code.
-func (a *App) execWidgetShell(id, cmdStr string) (out, errText string, exit int) {
-	return runWidgetShell(a.Config.PanelsDir, panelEnv(a.Vault, a.Jira), cmdStr)
+// execWidgetShell runs a command of the widget id running the code fp in the widgets
+// folder, as Übersicht does, with the vault variables allowed with that code (none when
+// it runs unapproved, in a trusted folder). It returns stdout, the error (stderr or exit
+// code) and the exit code.
+func (a *App) execWidgetShell(id, fp, cmdStr string) (out, errText string, exit int) {
+	return runWidgetShell(a.Config.PanelsDir, a.widgetVaultEnv(id, fp), cmdStr)
 }
 
 // runWidgetShell runs a widget's shell command in the widget folder, with the vault's
@@ -372,14 +512,34 @@ func runWidgetShell(dir string, extraEnv []string, cmdStr string) (out, errText 
 // ---- logicHost: what a widget's code reaches from OmaCove's engine ----
 
 func (a *App) runWidgetCommand(id, cmd string) (string, error) {
+	return a.runWidgetCommandShared(id, cmd, nil)
+}
+
+// runWidgetCommandShared runs cmd for widget id with the vault variables of its grant that
+// the grants of the widgets others (sharing its page) also hold.
+func (a *App) runWidgetCommandShared(id, cmd string, others []string) (string, error) {
 	if isMobile() {
 		return "", errors.New(T("Shell-Befehle sind auf Mobilgeräten nicht verfügbar"))
 	}
 	wr := a.eng.get(id)
-	if wr == nil || !a.widgetAllowed(id, wr.fp) {
+	if wr == nil || wr.held || !a.widgetAllowed(id, wr.fp) {
 		return "", errors.New(T("Wartet auf deine Freigabe in OmaCove"))
 	}
-	out, errText, exit := a.execWidgetShell(id, cmd)
+	env := a.widgetVaultEnv(id, wr.fp)
+	for _, o := range others {
+		ofp := ""
+		if owr := a.eng.get(o); owr != nil && !owr.held {
+			ofp = owr.fp
+		}
+		env = onlyVariables(env, a.approved.vaultFor(o, ofp))
+	}
+	out, errText, exit := runWidgetShell(a.Config.PanelsDir, env, cmd)
+	if exit != 0 {
+		if hint := a.approved.migrationHint(id, wr.fp); hint != "" {
+			logf("widget", "%s: run() failed (exit %d) – %s", id, exit, hint)
+			errText = withMigrationHint(errText, hint)
+		}
+	}
 	if exit != 0 && strings.TrimSpace(out) == "" {
 		return out, errors.New(errText)
 	}
@@ -469,7 +629,10 @@ type widgetRect struct {
 // Hello registers the calling page for widget id and returns the widget's state.
 func (b *WidgetBridge) Hello(ctx context.Context, id string) (json.RawMessage, error) {
 	a := b.a
-	pg := mygo.CallerPage(ctx)
+	pg := callerPage(ctx)
+	if !a.engine().pageServes(pg, id) {
+		return nil, errors.New("this page does not show widget " + id) // its state is not for others
+	}
 	var st []byte
 	mygo.RunOnMain(func() {
 		p := a.findPanel(id)
@@ -492,18 +655,37 @@ func (b *WidgetBridge) Hello(ctx context.Context, id string) (json.RawMessage, e
 	return json.RawMessage(st), nil
 }
 
-// Run runs a command for widget id (uebersicht's run) and returns its output.
-func (b *WidgetBridge) Run(id, cmd string) (string, error) {
-	if b.a.eng == nil {
+// Run runs a command for widget id (uebersicht's run) and returns its output. Only a page
+// that was served widget id may run commands as it: the code of one widget must not borrow
+// another's vault variables.
+func (b *WidgetBridge) Run(ctx context.Context, id, cmd string) (string, error) {
+	return b.a.runFromPage(callerPage(ctx), id, cmd)
+}
+
+// runFromPage runs cmd for widget id, called by page pg. Only a page that shows widget id
+// and was given its code may run it, and an unknown page none (fail closed). A page that
+// runs the code of several widgets (the desktop layer) cannot tell which of them called:
+// the command then gets only the vault variables every widget in that page was granted,
+// so that no widget borrows another's grant.
+func (a *App) runFromPage(pg *mygo.Page, id, cmd string) (string, error) {
+	if a.eng == nil {
 		return "", errors.New("no widgets")
 	}
-	return b.a.runWidgetCommand(id, cmd)
+	others, ok := a.eng.pageCallers(pg, id)
+	if !ok {
+		logf("widget", "%s: run() refused – the calling page does not show this widget's code", id)
+		return "", errors.New("this page does not run widget " + id)
+	}
+	return a.runWidgetCommandShared(id, cmd, others)
 }
 
 // Dispatch hands an event of a page to the widget's updateState.
-func (b *WidgetBridge) Dispatch(id string, event json.RawMessage) error {
+func (b *WidgetBridge) Dispatch(ctx context.Context, id string, event json.RawMessage) error {
 	if b.a.eng == nil {
 		return nil
+	}
+	if !b.a.eng.pageServes(callerPage(ctx), id) {
+		return errors.New("this page does not show widget " + id)
 	}
 	wr := b.a.eng.get(id)
 	if wr == nil || wr.logic == nil {
@@ -575,9 +757,24 @@ func InstallWidgetEngine(a *App) {
 }
 
 // widgetURL is the page of one widget; mode is tile, popover, flyout (the sidebar's),
-// preview or window.
-func widgetURL(id, mode, version string) string {
-	return fmt.Sprintf("%s://w/widget/%s?mode=%s&v=%s", widgetScheme, id, mode, version)
+// preview or window. Each call mints the token that binds the page created with it to
+// widget id: use it for one new page (or one LoadURL) only.
+func (a *App) widgetURL(id, mode, version string) string {
+	tok := a.engine().mintPage([]string{id})
+	return fmt.Sprintf("%s://w/widget/%s?mode=%s&v=%s&t=%s", widgetScheme, url.PathEscape(id), url.QueryEscape(mode), url.QueryEscape(version), tok)
+}
+
+// desktopURL is the desktop layer page of display n, bound to the widgets ids.
+func (a *App) desktopURL(n int, key string, ids []string) string {
+	tok := a.engine().mintPage(ids)
+	return fmt.Sprintf("%s://w/desktop/%d?v=%s&t=%s", widgetScheme, n, url.QueryEscape(key), tok)
+}
+
+func (a *App) engine() *widgetEngine {
+	if a.eng == nil {
+		a.eng = &widgetEngine{runs: map[string]*widgetRun{}}
+	}
+	return a.eng
 }
 
 func (a *App) serveWidgets(w http.ResponseWriter, r *http.Request) {
@@ -598,6 +795,13 @@ func (a *App) serveWidgets(w http.ResponseWriter, r *http.Request) {
 		if mode == "" {
 			mode = "tile"
 		}
+		// only the page OmaCove created for this widget gets its document: a widget's
+		// code cannot load another widget into its own page to act as that one
+		if ids, ok := a.eng.claimPage(callerPage(r.Context()), r.URL.Query().Get("t")); !ok || !ids[id] {
+			logf("widget", "%s: page refused – not created for this widget", id)
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		var doc string
 		mygo.RunOnMain(func() { doc = a.widgetDocument(mode, []string{id}, nil) })
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -610,30 +814,117 @@ func (a *App) serveWidgets(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "desktop/"):
 		var n int
 		fmt.Sscanf(strings.TrimPrefix(p, "desktop/"), "%d", &n)
+		grant, ok := a.eng.claimPage(callerPage(r.Context()), r.URL.Query().Get("t"))
+		if !ok {
+			logf("widget", "desktop %d: page refused – not created as this layer", n)
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		var doc string
 		mygo.RunOnMain(func() {
-			ids, pos := a.desktopWidgets(n)
+			all, pos := a.desktopWidgets(n)
+			var ids []string
+			for _, id := range all {
+				if grant[id] { // the layer was created for these; newer ones come with a new URL
+					ids = append(ids, id)
+				}
+			}
 			doc = a.widgetDocument("desktop", ids, pos)
 		})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(doc))
 	case strings.HasPrefix(p, "bundle/"):
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "bundle/"), ".js")
+		pg := callerPage(r.Context())
+		if !a.eng.pageServes(pg, id) {
+			logf("widget", "%s: code refused – the page was not created for this widget", id)
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		var js string
 		mygo.RunOnMain(func() { js = a.widgetBundleScript(id) })
+		if strings.Contains(js, "window.__omamac.register(") {
+			a.eng.noteBundle(pg, id) // its code now runs in that page
+		}
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(js))
 	case strings.HasPrefix(p, "files/"):
-		rel := path.Clean(strings.TrimPrefix(p, "files/"))
-		if strings.HasPrefix(rel, ".") || strings.Contains(rel, "/.") {
-			http.NotFound(w, r)
-			return
-		}
-		http.ServeFileFS(w, r, os.DirFS(a.Config.PanelsDir), rel)
+		a.serveWidgetFile(w, r, strings.TrimPrefix(p, "files/"))
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// serveWidgetFile serves a file of the widget folder (images and data a widget's page
+// loads). Links are followed only within the folder: the file is opened through an
+// os.Root of the folder, which refuses any path or link that leads out of it, and the
+// opened file is what is served (no second lookup between check and read). Hidden files
+// and OmaCove's vault and approval files are refused.
+func (a *App) serveWidgetFile(w http.ResponseWriter, r *http.Request, rel string) {
+	f, err := openWidgetFile(a.Config.PanelsDir, rel)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeContent(w, r, st.Name(), st.ModTime(), f)
+}
+
+// openWidgetFile opens rel inside the widget folder dir, or fails.
+func openWidgetFile(dir, rel string) (*os.File, error) {
+	rel = path.Clean("/" + rel)[1:]
+	if rel == "" {
+		return nil, fs.ErrNotExist
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if strings.HasPrefix(part, ".") {
+			return nil, fs.ErrPermission
+		}
+	}
+	base, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	// where the name leads, links resolved: it must stay in the folder, not be hidden and
+	// not be OmaCove's vault or approvals
+	real, err := filepath.EvalSymlinks(filepath.Join(base, filepath.FromSlash(rel)))
+	if err != nil {
+		return nil, err
+	}
+	inside, err := filepath.Rel(base, real)
+	if err != nil || inside == "." || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) || filepath.IsAbs(inside) {
+		return nil, fs.ErrPermission
+	}
+	for _, part := range strings.Split(inside, string(filepath.Separator)) {
+		if strings.HasPrefix(part, ".") {
+			return nil, fs.ErrPermission
+		}
+	}
+	if isSecretStoreFile(real) || isSecretStoreFile(rel) {
+		return nil, fs.ErrPermission
+	}
+	// open the resolved path through an os.Root of the folder: should a component have been
+	// swapped for a link since the check, the open refuses to leave the folder (no TOCTOU)
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, err := root.Open(inside)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || isSecretStoreFile(fi.Name()) {
+		f.Close()
+		return nil, fs.ErrPermission
+	}
+	return f, nil
 }
 
 // widgetBundleScript registers a widget's compiled code with the page's runtime.
@@ -642,6 +933,11 @@ func (a *App) widgetBundleScript(id string) string {
 	p := a.findPanel(id)
 	if p == nil || p.Type != PanelTypeJSX {
 		return fmt.Sprintf("window.__omamac.failed(%s, %q);", idJSON, "no such widget")
+	}
+	if !a.widgetAllowed(id, sourceFingerprint(p.Source)) {
+		// its code waits for the user's OK: the page gets none of it (its render could fetch())
+		msg, _ := json.Marshal(T("Wartet auf deine Freigabe in OmaCove"))
+		return fmt.Sprintf("window.__omamac.failed(%s, %s);", idJSON, msg)
 	}
 	c := compileWidget(a.Config.PanelsDir, id+WidgetExt, p.Source)
 	if c.Err != nil {
@@ -835,3 +1131,18 @@ func (a *App) reloadWidgetPages() {
 		a.reloadDesktopLayers()
 	}
 }
+
+// withMigrationHint adds the hint of a widget taken over from before (migrationHint) to the
+// error of its failed run, so that the widget and its detail view say why it may fail.
+func withMigrationHint(errText, hint string) string {
+	if hint == "" || strings.Contains(errText, hint) {
+		return errText
+	}
+	if strings.TrimSpace(errText) == "" {
+		return hint
+	}
+	return errText + "\n" + hint
+}
+
+// callerPage is mygo.CallerPage; tests stand in for the page a request comes from.
+var callerPage = mygo.CallerPage

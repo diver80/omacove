@@ -102,7 +102,7 @@ func TestTwoPromptWorkflowWithAI(t *testing.T) {
 	ai := NewAIEngine(cfg)
 	ai.HTTPClient = &http.Client{Transport: rewriteTransport{target}}
 
-	// Prompt #1: a widget, checked (its command runs once)
+	// Prompt #1: a widget, checked dry: it compiles and renders, its command waits for the user's OK
 	reply = "Here it is:\n```jsx\n// Docker: containers\nexport const meta = { title: \"Docker\", icon: \"🐳\" }\n" +
 		"export const command = \"echo 3\"\nexport const menubar = ({ output }) => \"🐳 \" + output.trim()\n" +
 		"export const render = ({ output }) => <div>{output}</div>\n```\nEnjoy."
@@ -113,7 +113,7 @@ func TestTwoPromptWorkflowWithAI(t *testing.T) {
 	if gotKeyHeader != "test-key" || gotKeyQuery != "" {
 		t.Fatalf("API key must be sent as header only (header %q, query %q)", gotKeyHeader, gotKeyQuery)
 	}
-	if created.Type != PanelTypeJSX || created.Title != "Docker" || created.Icon != "🐳" || created.BadgeText != "🐳 3" || !chk.OK() {
+	if created.Type != PanelTypeJSX || created.Title != "Docker" || created.Icon != "🐳" || created.BadgeText != "🐳" || !chk.OK() || !chk.Dry {
 		t.Fatalf("created = %s %q %q badge %q, check %s", created.Type, created.Title, created.Icon, created.BadgeText, chk.Summary())
 	}
 	if !strings.HasPrefix(created.Source, "// Docker") || strings.Contains(created.Source, "Enjoy") {
