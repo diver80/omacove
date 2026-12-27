@@ -23,12 +23,13 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 )
 
 // The widget engine runs the JSX widgets: per widget a loop that runs its command as
 // often as its refreshFrequency asks and keeps its state (widget_logic.go), and the
 // pages that show it (desktop, dashboard tile, popover, preview), which it serves from
-// omamac:// and feeds with the state.
+// omacove:// and feeds with the state.
 
 const widgetScheme = "omacove"
 
@@ -579,7 +580,7 @@ func (a *App) pushWidgetState(id string, st []byte) {
 		return
 	}
 	idJSON, _ := json.Marshal(id)
-	js := fmt.Sprintf("window.__omamac && window.__omamac.state(%s, %s)", idJSON, st)
+	js := fmt.Sprintf("window.__omacove && window.__omacove.state(%s, %s)", idJSON, st)
 	for _, pg := range pages {
 		pg := pg
 		go func() {
@@ -743,16 +744,16 @@ func (b *WidgetBridge) SetDesktopMode(peek, edit bool) {
 	})
 }
 
-// ---- omamac:// ----
+// ---- omacove:// ----
 
-// InstallWidgetEngine registers the omamac:// scheme and the bridge; call it before the app runs.
+// InstallWidgetEngine registers the omacove:// scheme and the bridge; call it before the app runs.
 func InstallWidgetEngine(a *App) {
 	if a.eng == nil {
 		a.eng = &widgetEngine{runs: map[string]*widgetRun{}}
 	}
 	mygo.BindAs("OmaCove", &WidgetBridge{a: a})
-	if err := mygo.Protocol.HandleFunc(widgetScheme, a.serveWidgets); err != nil {
-		logf("widget", "omamac:// not registered: %v", err)
+	if err := protocol.HandleFunc(widgetScheme, a.serveWidgets); err != nil {
+		logf("widget", "omacove:// not registered: %v", err)
 	}
 }
 
@@ -843,7 +844,7 @@ func (a *App) serveWidgets(w http.ResponseWriter, r *http.Request) {
 		}
 		var js string
 		mygo.RunOnMain(func() { js = a.widgetBundleScript(id) })
-		if strings.Contains(js, "window.__omamac.register(") {
+		if strings.Contains(js, widgetRegisterCall) {
 			a.eng.noteBundle(pg, id) // its code now runs in that page
 		}
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
@@ -927,24 +928,28 @@ func openWidgetFile(dir, rel string) (*os.File, error) {
 	return f, nil
 }
 
+// widgetRegisterCall is how a bundle hands its code to the page runtime (widgetrt/runtime.js);
+// the bundle route binds a page to a widget only when the script it serves makes this call.
+const widgetRegisterCall = "window.__omacove.register("
+
 // widgetBundleScript registers a widget's compiled code with the page's runtime.
 func (a *App) widgetBundleScript(id string) string {
 	idJSON, _ := json.Marshal(id)
 	p := a.findPanel(id)
 	if p == nil || p.Type != PanelTypeJSX {
-		return fmt.Sprintf("window.__omamac.failed(%s, %q);", idJSON, "no such widget")
+		return fmt.Sprintf("window.__omacove.failed(%s, %q);", idJSON, "no such widget")
 	}
 	if !a.widgetAllowed(id, sourceFingerprint(p.Source)) {
 		// its code waits for the user's OK: the page gets none of it (its render could fetch())
 		msg, _ := json.Marshal(T("Wartet auf deine Freigabe in OmaCove"))
-		return fmt.Sprintf("window.__omamac.failed(%s, %s);", idJSON, msg)
+		return fmt.Sprintf("window.__omacove.failed(%s, %s);", idJSON, msg)
 	}
 	c := compileWidget(a.Config.PanelsDir, id+WidgetExt, p.Source)
 	if c.Err != nil {
 		msg, _ := json.Marshal(c.Err.Error())
-		return fmt.Sprintf("window.__omamac.failed(%s, %s);", idJSON, msg)
+		return fmt.Sprintf("window.__omacove.failed(%s, %s);", idJSON, msg)
 	}
-	return fmt.Sprintf("window.__omamac.register(%s, function () {\n%s\nreturn %s;\n});\n", idJSON, c.Code, widgetGlobalName)
+	return fmt.Sprintf(widgetRegisterCall+"%s, function () {\n%s\nreturn %s;\n});\n", idJSON, c.Code, widgetGlobalName)
 }
 
 // widgetDocument is the page of the widgets ids in mode (desktop: all of one display).
@@ -976,7 +981,7 @@ func (a *App) widgetDocument(mode string, ids []string, positions map[string]wid
 	b.WriteString("<title>" + html.EscapeString(strings.Join(ids, ", ")) + "</title><style>")
 	b.WriteString(themeCSS(a.Config.Theme))
 	b.WriteString(widgetBaseCSS)
-	b.WriteString("</style><script>window.__omamacConfig = " + string(cfgJSON) + ";</script>")
+	b.WriteString("</style><script>window.__omacoveConfig = " + string(cfgJSON) + ";</script>")
 	b.WriteString(`</head><body class="mode-` + html.EscapeString(mode) + `"><div id="root"></div>`)
 	for _, f := range []string{"preact.js", "hooks.js", "compat.js", "ub.js", "runtime.js"} {
 		// Relative paths resolve against omacove://w/ on desktop and https://w.omacove.localhost/ on Android/Windows.
@@ -1028,20 +1033,20 @@ body.mode-desktop.mode-edit .ub-desktop:active { cursor: grabbing; }
   box-shadow: 0 2px 6px rgba(0,0,0,.35); cursor: pointer; z-index: 20; }
 .ub-unpin:hover { background: var(--red); color: #fff; border-color: var(--red); }
 body.mode-desktop.mode-edit .ub-unpin { display: flex; }
-#omamac-desktop-bar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+#omacove-desktop-bar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
   display: none; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 999px;
   background: color-mix(in srgb, var(--bg) 88%, transparent); border: 1px solid var(--border);
   -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
   box-shadow: 0 8px 28px rgba(0,0,0,.38); color: var(--fg); font-size: 12px; z-index: 50; }
-body.mode-desktop.mode-peek #omamac-desktop-bar,
-body.mode-desktop.mode-edit #omamac-desktop-bar { display: flex; }
-#omamac-desktop-bar .label { color: var(--muted); white-space: nowrap; }
-#omamac-desktop-bar button { border: 0; border-radius: 999px; padding: 4px 11px; font: inherit;
+body.mode-desktop.mode-peek #omacove-desktop-bar,
+body.mode-desktop.mode-edit #omacove-desktop-bar { display: flex; }
+#omacove-desktop-bar .label { color: var(--muted); white-space: nowrap; }
+#omacove-desktop-bar button { border: 0; border-radius: 999px; padding: 4px 11px; font: inherit;
   font-size: 11.5px; font-weight: 500; background: color-mix(in srgb, var(--fg) 12%, transparent);
   color: var(--fg); cursor: pointer; }
-#omamac-desktop-bar button:hover { background: color-mix(in srgb, var(--fg) 20%, transparent); }
-#omamac-desktop-bar button.primary { background: var(--accent); color: var(--bg); }
-#omamac-desktop-bar button.primary:hover { filter: brightness(1.08); }
+#omacove-desktop-bar button:hover { background: color-mix(in srgb, var(--fg) 20%, transparent); }
+#omacove-desktop-bar button.primary { background: var(--accent); color: var(--bg); }
+#omacove-desktop-bar button.primary:hover { filter: brightness(1.08); }
 body.mode-tile { min-height: 100vh; padding: 2px 14px 12px; background: var(--bg); overflow: auto; }
 /* on the dashboard, in the popover and a window OmaCove draws the frame: the widget's box
    fills it, without its own border, background and fixed width */
@@ -1054,21 +1059,21 @@ body.mode-popover, body.mode-window { padding: 14px; background: var(--bg); over
 body.mode-flyout { background: transparent; overflow: hidden; }
 body.mode-flyout #root { display: inline-block; }
 body.mode-flyout .ub-inline { max-width: none; }
-body.mode-flyout .omamac-card { min-width: 240px; padding: 14px 16px 16px; color: var(--fg);
+body.mode-flyout .omacove-card { min-width: 240px; padding: 14px 16px 16px; color: var(--fg);
   background: color-mix(in srgb, var(--bg) 94%, transparent); border: 1px solid var(--border); border-radius: 14px; }
-.omamac-tools { position: fixed; top: 6px; right: 6px; display: flex; gap: 2px; opacity: 0;
+.omacove-tools { position: fixed; top: 6px; right: 6px; display: flex; gap: 2px; opacity: 0;
   transition: opacity .15s ease; z-index: 10; }
-body:hover .omamac-tools { opacity: 1; }
-.omamac-tools button { width: 24px; height: 22px; border: 0; border-radius: 6px; padding: 0; font-size: 12px;
+body:hover .omacove-tools { opacity: 1; }
+.omacove-tools button { width: 24px; height: 22px; border: 0; border-radius: 6px; padding: 0; font-size: 12px;
   background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--muted); cursor: default; }
-.omamac-tools button:hover { color: var(--fg); background: var(--surface); }
-.omamac-tools button.on { color: var(--accent); }
+.omacove-tools button:hover { color: var(--fg); background: var(--surface); }
+.omacove-tools button.on { color: var(--accent); }
 body.mode-preview { min-height: 100vh; padding: 14px; background: var(--bg); overflow: auto; }
 .ub-dragging { outline: 2px dashed var(--accent); outline-offset: 4px; opacity: .9; }
-.omamac-output { white-space: pre-wrap; font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
-.omamac-error { background: rgba(247, 118, 142, .14); border: 1px solid var(--red); color: var(--fg);
+.omacove-output { white-space: pre-wrap; font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
+.omacove-error { background: rgba(247, 118, 142, .14); border: 1px solid var(--red); color: var(--fg);
   border-radius: 10px; padding: 10px 12px; max-width: 520px; font-size: 12px; }
-.omamac-error pre { white-space: pre-wrap; margin: 6px 0 0; font: 11px/1.4 ui-monospace, Menlo, monospace; color: var(--red); }
+.omacove-error pre { white-space: pre-wrap; margin: 6px 0 0; font: 11px/1.4 ui-monospace, Menlo, monospace; color: var(--red); }
 `
 
 // ---- files ----
@@ -1108,8 +1113,6 @@ func sortedKeys[V any](m map[string]V) []string {
 	sort.Strings(out)
 	return out
 }
-
-var _ = fs.ErrNotExist
 
 // reloadWidgetPages reloads every page that shows a widget: after the theme changed.
 func (a *App) reloadWidgetPages() {

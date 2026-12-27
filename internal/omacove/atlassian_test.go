@@ -158,7 +158,7 @@ func TestJiraIssueHelpers(t *testing.T) {
 }
 
 // Upgrading from OmaCove 1.x: the JSON panels become widgets, the originals are kept in
-// .omamac/migrated, the system modules come along, and a second start changes nothing.
+// .omacove/migrated, the system modules come along, and a second start changes nothing.
 func TestLoadPanelsMigratesLegacyPanels(t *testing.T) {
 	dir := t.TempDir()
 	legacy := map[string]map[string]any{

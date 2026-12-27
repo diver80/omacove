@@ -270,7 +270,7 @@ func (a *App) pickImportFile() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:  a.studioWin,
 			Title:   T("Panels importieren"),
-			Filters: []mygo.FileFilter{{Name: T("OmaCove-Panels"), Extensions: []string{ShareFileExt, legacyShareExt, "json"}}},
+			Filters: []mygo.FileFilter{{Name: T("OmaCove-Panels"), Extensions: []string{ShareFileExt, "json"}}},
 		})
 		if err != nil || len(paths) == 0 {
 			return

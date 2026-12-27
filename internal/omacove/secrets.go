@@ -1,10 +1,13 @@
 package omacove
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -16,7 +19,7 @@ import (
 // the new build may read an item: one item means one question, not one per secret.
 
 const (
-	secretsService = "de.diver80.omamac"
+	secretsService = "de.diver80.omacove"
 	secretsKey     = "secrets" // the item: a JSON object "vault:NAME" / "jira:ID" → value
 )
 
@@ -26,16 +29,57 @@ type secretBackend interface {
 	Set(key string, value []byte, opts ...mygo.SecretOptions) error
 }
 
-var secretStore = &secretBlob{backend: systemSecrets()}
+var secretStore = newSystemSecretStore(secretsService)
+
+func newSystemSecretStore(service string) *secretBlob {
+	return &secretBlob{backend: systemSecrets(service), service: service, system: true}
+}
 
 // systemSecrets is the Keychain – or, with OMACOVE_NO_KEYCHAIN=1 (development builds, test
-// runs with their own -config), a store in memory: an unsigned build would make macOS ask
-// for the login password on every start, and a test run must not touch the real item.
-func systemSecrets() secretBackend {
+// runs), a store in memory: an unsigned build would make macOS ask for the login password
+// on every start, and a test run must not touch the real item.
+func systemSecrets(service string) secretBackend {
 	if envVar("NO_KEYCHAIN") == "1" {
 		return &memSecrets{items: map[string][]byte{}}
 	}
-	return mygo.Secrets.Service(secretsService)
+	return mygo.Secrets.Service(service)
+}
+
+// secretsServiceFor is the service of the secret store for the configuration at configPath:
+// the app's own for the default configuration, and one of its own for every other -config
+// (a test or development run), so that such a run never reads or replaces the real
+// secrets (#9).
+func secretsServiceFor(configPath string) string {
+	if configPath == "" {
+		return secretsService
+	}
+	abs, err := filepath.Abs(configPath)
+	if err != nil {
+		abs = configPath
+	}
+	if def, _ := filepath.Abs(DefaultConfigPath()); abs == def {
+		return secretsService
+	}
+	sum := sha256.Sum256([]byte(abs))
+	return secretsService + ".config-" + hex.EncodeToString(sum[:6])
+}
+
+// useSecretsFor points the secret store at the service of configPath. A store a test put
+// in place (not the system's) stays.
+func useSecretsFor(configPath string) {
+	service := secretsServiceFor(configPath)
+	if !secretStore.system || secretStore.service == service {
+		return
+	}
+	secretStore = newSystemSecretStore(service)
+}
+
+// activeSecretsService is the name of the secret store's service, for the settings.
+func activeSecretsService() string {
+	if secretStore.service != "" {
+		return secretStore.service
+	}
+	return secretsService
 }
 
 // memSecrets stands in for the Keychain in tests and OMACOVE_NO_KEYCHAIN runs.
@@ -71,6 +115,8 @@ func (m *memSecrets) Delete(key string) error {
 type secretBlob struct {
 	mu      sync.Mutex
 	backend secretBackend
+	service string // the Keychain / Secret Service name ("" in tests)
+	system  bool   // the system's store, not one a test put in place
 	data    map[string]string
 	loadErr error
 	loaded  bool

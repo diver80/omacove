@@ -56,26 +56,26 @@ func TestOmarchyBarModules(t *testing.T) {
 	user := filepath.Join(t.TempDir(), "omarchy", "shell.json")
 	defaults := "testdata/omarchy-shell.json"
 
-	changed, err := applyOmarchyMods(user, defaults, omarchyModules("/home/me/omamac", 2))
+	changed, err := applyOmarchyMods(user, defaults, omarchyModules("/home/me/omacove", 2))
 	if err != nil || !changed {
 		t.Fatal(changed, err)
 	}
 	right := layoutIDs(t, user)["right"]
-	if strings.Join(right[:4], " ") != "omamac-1 omamac-2 omamac omarchy.tray" || len(right) != 11 {
+	if strings.Join(right[:4], " ") != "omacove-1 omacove-2 omacove omarchy.tray" || len(right) != 11 {
 		t.Fatalf("right: %v", right)
 	}
-	m1 := entryOf(t, user, "omamac-1")
-	if m1["type"] != "command" || m1["exec"] != "'/home/me/omamac' bar 1" || m1["onClick"] != "'/home/me/omamac' open 1" {
-		t.Fatalf("omamac-1: %v", m1)
+	m1 := entryOf(t, user, "omacove-1")
+	if m1["type"] != "command" || m1["exec"] != "'/home/me/omacove' bar 1" || m1["onClick"] != "'/home/me/omacove' open 1" {
+		t.Fatalf("omacove-1: %v", m1)
 	}
 	if entryOf(t, user, "omarchy.clock")["format"] != "dddd HH:mm" {
 		t.Fatal("the clock lost its settings")
 	}
-	if changed, _ := applyOmarchyMods(user, defaults, omarchyModules("/home/me/omamac", 2)); changed {
+	if changed, _ := applyOmarchyMods(user, defaults, omarchyModules("/home/me/omacove", 2)); changed {
 		t.Fatal("the same modules again changed shell.json")
 	}
 
-	// The user drags omamac-1 to the left and gives it a setting.
+	// The user drags omacove-1 to the left and gives it a setting.
 	var cfg map[string]any
 	_ = json.Unmarshal([]byte(mustRead(t, user)), &cfg)
 	layout := cfg["bar"].(map[string]any)["layout"].(map[string]any)
@@ -88,24 +88,24 @@ func TestOmarchyBarModules(t *testing.T) {
 	_ = os.WriteFile(user, data, 0o644)
 
 	// An update moves OmaCove; one menu bar item fewer.
-	if _, err := applyOmarchyMods(user, defaults, omarchyModules("/opt/omamac", 1)); err != nil {
+	if _, err := applyOmarchyMods(user, defaults, omarchyModules("/opt/omacove", 1)); err != nil {
 		t.Fatal(err)
 	}
 	ids := layoutIDs(t, user)
-	if ids["left"][len(ids["left"])-1] != "omamac-1" || strings.Contains(strings.Join(ids["right"], " "), "omamac-2") {
+	if ids["left"][len(ids["left"])-1] != "omacove-1" || strings.Contains(strings.Join(ids["right"], " "), "omacove-2") {
 		t.Fatalf("layout: %v", ids)
 	}
-	if e := entryOf(t, user, "omamac-1"); e["exec"] != "'/opt/omamac' bar 1" || e["fontSize"] != float64(14) {
-		t.Fatalf("omamac-1 after the update: %v", e)
+	if e := entryOf(t, user, "omacove-1"); e["exec"] != "'/opt/omacove' bar 1" || e["fontSize"] != float64(14) {
+		t.Fatalf("omacove-1 after the update: %v", e)
 	}
-	if backups, _ := filepath.Glob(user + ".omamac-backup-*"); len(backups) == 0 {
+	if backups, _ := filepath.Glob(user + ".omacove-backup-*"); len(backups) == 0 {
 		t.Fatal("no backup of the user's shell.json")
 	}
 
 	if _, err := applyOmarchyMods(user, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(mustRead(t, user), "omamac") {
+	if strings.Contains(mustRead(t, user), "omacove") {
 		t.Fatal("uninstall left modules")
 	}
 	if len(layoutIDs(t, user)["right"]) != 8 {

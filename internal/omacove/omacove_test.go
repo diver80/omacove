@@ -420,11 +420,11 @@ func TestGenerateScreenshots(t *testing.T) {
 		{0, fmt.Sprintf(T("Anfrage an %s gesendet (%d Zeichen)"), "Claude Code", 412)},
 		{4 * time.Second, fmt.Sprintf(T("Liest %s"), "AGENTS.md")},
 		{19 * time.Second, fmt.Sprintf(T("Schreibt %s"), "github-prs.json")},
-		{23 * time.Second, fmt.Sprintf(T("Führt aus: %s"), "omamac check github-prs.json")},
+		{23 * time.Second, fmt.Sprintf(T("Führt aus: %s"), "omacove check github-prs.json")},
 	}
-	summary := "Ich habe github-prs.json geschrieben: Es ruft „gh pr list“ auf und zeigt deine offenen Pull Requests mit ihrem Review-Status. omamac check läuft ohne Fehler (3 Zeilen). Bitte das Panel in OmaCove freigeben und einschalten."
+	summary := "Ich habe github-prs.json geschrieben: Es ruft „gh pr list“ auf und zeigt deine offenen Pull Requests mit ihrem Review-Status. omacove check läuft ohne Fehler (3 Zeilen). Bitte das Panel in OmaCove freigeben und einschalten."
 	if Language() == "en" {
-		summary = "I wrote github-prs.json: it calls “gh pr list” and shows your open pull requests with their review state. omamac check passes (3 rows). Please allow the panel in OmaCove and switch it on."
+		summary = "I wrote github-prs.json: it calls “gh pr list” and shows your open pull requests with their review state. omacove check passes (3 rows). Please allow the panel in OmaCove and switch it on."
 	}
 	agentRun.output.WriteString(summary)
 	app.aiRun = agentRun
@@ -883,7 +883,7 @@ func TestImportPanelsGetFreeIDs(t *testing.T) {
 	}
 	existing := app.panels[len(app.panels)-1]
 	before := len(app.panels)
-	app.importSource = "test.omamac"
+	app.importSource = "test.omacove"
 	app.importPanels(&ShareBundle{Panels: []*PanelSpec{{ID: existing.ID, Title: "Kopie", Enabled: true}}})
 	if len(app.panels) != before+1 {
 		t.Fatalf("panels = %d", len(app.panels))

@@ -39,7 +39,7 @@ go tool mygo build -platform darwin/universal,linux/amd64,linux/arm64 -upload
 echo "▶ Publish release ${TAG} (makes it 'latest' for the auto-updater)"
 gh release edit "${TAG}" --repo "${REPO}" --draft=false --latest
 
-DMG="build.noindex/darwin-universal/omamac-${VERSION}.dmg"
+DMG="build.noindex/darwin-universal/omacove-${VERSION}.dmg"
 SHA="$(shasum -a 256 "${DMG}" | awk '{print $1}')"
 
 echo "▶ Update Homebrew cask in ${TAP}"
@@ -51,7 +51,7 @@ cask "omacove" do
   version "${VERSION}"
   sha256 "${SHA}"
 
-  url "https://github.com/${REPO}/releases/download/v#{version}/omamac-#{version}.dmg"
+  url "https://github.com/${REPO}/releases/download/v#{version}/omacove-#{version}.dmg"
   name "OmaCove"
   desc "Desktop widgets (Übersicht's JSX format), sidebar, launcher and Jira modules"
   homepage "https://github.com/${REPO}"
@@ -64,9 +64,9 @@ cask "omacove" do
 
   zap trash: [
     "~/.config/omacove",
-    "~/.config/omamac",
+    "~/Library/Application Support/OmaCove",
     "~/Library/Logs/OmaCove",
-    "~/Library/Preferences/de.diver80.omamac.plist",
+    "~/Library/Preferences/de.diver80.omacove.plist",
   ]
 
   # OmaCove is ad-hoc signed, not notarized: drop the download quarantine so
@@ -90,17 +90,23 @@ CASK
   # Homebrew 7 removed --no-quarantine
   sed -i '' 's/brew install --cask --no-quarantine /brew install --cask /' README.md
   sed -i '' '/--no-quarantine/d' README.md
-  # OmaMac became OmaCove: the old cask goes, and brew follows the rename
-  # (`brew upgrade` moves installs of omamac to omacove).
-  git rm -q --ignore-unmatch Casks/omamac.rb
-  python3 - <<'PY'
+  # OmaCove 2.0 renamed OmaMac without a compatibility path: the old cask and any
+  # rename entry for it go, and the README names only OmaCove.
+  OLD=omamac
+  git rm -q --ignore-unmatch "Casks/${OLD}.rb"
+  if [ -f cask_renames.json ]; then
+    OLD="${OLD}" python3 - <<'PY'
 import json, os
 p = "cask_renames.json"
-d = json.load(open(p)) if os.path.exists(p) else {}
-d["omamac"] = "omacove"
-open(p, "w").write(json.dumps(d, indent=2, sort_keys=True) + "\n")
+d = json.load(open(p))
+d.pop(os.environ["OLD"], None)
+if d:
+    open(p, "w").write(json.dumps(d, indent=2, sort_keys=True) + "\n")
+else:
+    os.remove(p)
 PY
-  sed -i '' 's#diver80/tap/omamac#diver80/tap/omacove#g; s#upgrade --cask omamac#upgrade --cask omacove#g; s#\*\*OmaMac\*\*#**OmaCove**#g' README.md
+  fi
+  sed -i '' "s/OmaMac/OmaCove/g; s/${OLD}/omacove/g" README.md
   if ! grep -q "diver80/tap/omacove" README.md; then
     cat >> README.md <<'MD'
 
@@ -113,7 +119,7 @@ brew install --cask diver80/tap/omacove
 OmaCove updates itself; `brew upgrade --cask omacove` works as well.
 MD
   fi
-  git add Casks/omacove.rb cask_renames.json README.md
+  git add -A Casks README.md cask_renames.json 2>/dev/null || git add -A Casks README.md
   if git diff --staged --quiet; then
     echo "  cask already up to date"
   else

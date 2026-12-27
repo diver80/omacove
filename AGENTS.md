@@ -125,8 +125,8 @@ widget red; secrets are masked; held widgets don't run; DE/EN texts exist (`i18n
 - **The roles are kept apart.** No agent holds two of them for the same change.
 - **One GitHub issue, one fresh session, one branch and worktree;** the PR body says `Closes #<n>`. The parts of one feature join its branch.
 - **Fix the cause.** A bug fix comes with a test that failed before it. The same kind of problem twice: change the design. Never skip,
-  delete or loosen a test to make it pass. The one exception: a CI skip that names an open issue next to it (as `check.yml` does for
-  #10), removed in the PR that closes that issue.
+  delete or loosen a test to make it pass. The one exception: a CI skip that names an open issue next to it,
+  removed in the PR that closes that issue.
 - **A second agent, in a fresh session that didn't write the change, reviews it before it merges,** a small fix included, against Security,
   UI-thread/reactive rendering and macOS/Linux rules above. It looks for what breaks, not for style. A change to Security gets two reviewers.
 - **After you open a pull request,** read failed checks and comments, fix the cause, and go on until it is through.

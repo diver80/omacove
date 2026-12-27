@@ -332,7 +332,7 @@ func (a *App) setDesktopMode(peek, edit bool) {
 			}
 		}
 		if pg := w.Page(); pg != nil {
-			js := fmt.Sprintf("window.__omamac && window.__omamac.desktopMode && window.__omamac.desktopMode(%t, %t)", peek, edit)
+			js := fmt.Sprintf("window.__omacove && window.__omacove.desktopMode && window.__omacove.desktopMode(%t, %t)", peek, edit)
 			go func(p *mygo.Page, code string) { _, _ = p.Eval(code) }(pg, js)
 		}
 	}

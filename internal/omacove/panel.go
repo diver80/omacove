@@ -108,13 +108,13 @@ type PanelSpec struct {
 	PromptHistory        []PromptStep  `json:"prompt_history,omitempty"`
 	LastUpdated          string        `json:"last_updated,omitempty"`
 	LastCommandOut       string        `json:"last_command_out,omitempty"`
-	LastCheckMsg         string        `json:"last_check_msg,omitempty"`          // Output from omamac-check (owl-check equivalent)
+	LastCheckMsg         string        `json:"last_check_msg,omitempty"`          // Output from omacove-check (owl-check equivalent)
 	Config               *ModuleConfig `json:"config,omitempty"`                  // settings of a built-in module (module_config.go)
 	DashboardOff         bool          `json:"dashboard_off,omitempty"`           // not a tile on the dashboard (the third switch)
 	DashboardSize        string        `json:"dashboard_size,omitempty"`          // its tile: "small", "medium", "tall" or "wide" ("" chooses)
 	NotifyOnStatusChange bool          `json:"notify_on_status_change,omitempty"` // send a macOS notification when status changes
 
-	// Widgets (Type "jsx"): the code lives in <id>.jsx, the rest in .omamac/<id>.json.
+	// Widgets (Type "jsx"): the code lives in <id>.jsx, the rest in .omacove/<id>.json.
 	Source         string     `json:"source,omitempty"`          // the widget's code (in .omacove bundles and the AI's answers; not in the state file)
 	Renamed        bool       `json:"renamed,omitempty"`         // the user named it: its meta.title no longer does
 	DesktopPos     *widgetPos `json:"desktop_pos,omitempty"`     // where the user put it on the desktop (⌥-drag)

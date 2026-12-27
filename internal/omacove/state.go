@@ -126,3 +126,10 @@ func (a *App) toast(msg string) {
 	}
 	a.toasts = append(a.toasts, msg)
 }
+
+// ShowNotices shows msgs (such as the migration's) in the main window once it is there.
+func (a *App) ShowNotices(msgs []string) {
+	for _, m := range msgs {
+		a.toast("ℹ️ " + m)
+	}
+}

@@ -97,13 +97,13 @@ func (a *App) launcherItems(query string) []launchItem {
 		})
 	}
 	all = append(all,
-		launchItem{kind: launchOmaCove, key: "omamac-dashboard", title: "Dashboard", glyph: "▦", run: func() {
+		launchItem{kind: launchOmaCove, key: "omacove-dashboard", title: "Dashboard", glyph: "▦", run: func() {
 			a.setTab(TabDashboard)
 			a.showStudio()
 		}},
-		launchItem{kind: launchOmaCove, key: "omamac-main", title: T("Hauptfenster öffnen"), glyph: "⌘", run: a.showStudio},
-		launchItem{kind: launchOmaCove, key: "omamac-new", title: T("Neues Panel …"), glyph: "+", run: func() { a.openCreate("") }},
-		launchItem{kind: launchOmaCove, key: "omamac-settings", title: T("Einstellungen"), glyph: "⚙", run: func() {
+		launchItem{kind: launchOmaCove, key: "omacove-main", title: T("Hauptfenster öffnen"), glyph: "⌘", run: a.showStudio},
+		launchItem{kind: launchOmaCove, key: "omacove-new", title: T("Neues Panel …"), glyph: "+", run: func() { a.openCreate("") }},
+		launchItem{kind: launchOmaCove, key: "omacove-settings", title: T("Einstellungen"), glyph: "⚙", run: func() {
 			a.setTab(TabSettings)
 			a.showStudio()
 		}},

@@ -13,7 +13,7 @@ concurrency:
 # the branch protection. Each runs what AGENTS.md calls the check, builds the app and uses it
 # (scripts/smoke.sh: `omacove check` on JSX widgets, throwaway HOME, OMACOVE_NO_KEYCHAIN=1).
 # mygo needs no cgo and loads GTK/AppIndicator/WebKit only at runtime, so the tests need no
-# GUI libraries; zsh is there because TestAgentScriptQuotesThePrompt runs /bin/zsh, Ghostty
+# GUI libraries; zsh is there because TestAgentScriptQuotesThePrompt runs the app's shell (zsh where it exists), Ghostty
 # (macos) because TestTerminalCommand compiles its AppleScript.
 # Android is not vetted here: GOOS=android needs cgo and the NDK (purego, mygo's mobile host).
 jobs:
@@ -34,10 +34,7 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: go test -race
-        # Skip tracked by open issue #10 (https://github.com/diver80/omacove/issues/10):
-        # TestTerminalCommand calls terminalCommand without setting goos, so on Linux it gets the
-        # Linux terminal. It runs in the macos job. The PR that closes #10 removes this -skip.
-        run: go test -race -count=1 -skip '^TestTerminalCommand$' ./...
+        run: go test -race -count=1 ./...
       - name: Build (CGO_ENABLED=0)
         run: CGO_ENABLED=0 go build -o /dev/null ./cmd/omacove
       - name: Smoke test with the real program
@@ -55,7 +52,7 @@ jobs:
           cache: true
       - name: Install Ghostty
         # TestTerminalCommand compiles OmaCove's Ghostty AppleScript with osacompile, which needs
-        # Ghostty's scripting dictionary, so the app must be installed (issue #10).
+        # Ghostty's scripting dictionary, so the app must be installed.
         run: |
           brew install --cask --quiet ghostty
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Ghostty.app

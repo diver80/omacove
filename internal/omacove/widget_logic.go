@@ -130,7 +130,7 @@ func loadWidgetLogic(id, code string, host logicHost) (*widgetLogic, error) {
 			go l.host.refreshWidget(id)
 		}
 	})
-	_ = vm.Set("__omamacHost", host2)
+	_ = vm.Set("__omacoveHost", host2)
 	_ = vm.Set("__currentWidget", id)
 
 	err := l.guard(func() error {

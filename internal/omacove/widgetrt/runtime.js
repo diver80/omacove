@@ -5,7 +5,7 @@
   "use strict";
   var R = window.preactCompat;
   window.React = R;
-  var cfg = window.__omamacConfig || { mode: "tile" };
+  var cfg = window.__omacoveConfig || { mode: "tile" };
   var mode = cfg.mode;
   var peekMode = !!cfg.peek;
   var editMode = !!cfg.edit;
@@ -27,7 +27,7 @@
     call("Log", cfg.mode, "unhandled: " + String(e.reason && (e.reason.message || e.reason))).catch(function () {});
   });
 
-  window.__omamacHost = {
+  window.__omacoveHost = {
     run: function (id, cmd) { return call("Run", id, cmd); },
     open: function (url) { call("Open", url); },
     refresh: function (id) { call("Refresh", id); }
@@ -45,7 +45,7 @@
   }, true);
 
   function errorBox(title, err) {
-    return R.createElement("div", { className: "omamac-error" },
+    return R.createElement("div", { className: "omacove-error" },
       R.createElement("strong", null, title),
       R.createElement("pre", null, String((err && (err.stack || err.message)) || err)));
   }
@@ -77,7 +77,7 @@
     if (typeof exp.render === "function") {
       return exp.render(state, function (ev) { return call("Dispatch", w.id, ev); });
     }
-    return R.createElement("div", { className: "omamac-output" }, String(state.output == null ? "" : state.output));
+    return R.createElement("div", { className: "omacove-output" }, String(state.output == null ? "" : state.output));
   }
 
   function paint(w) {
@@ -137,7 +137,7 @@
     if (desktopBar || mode !== "desktop") return;
     var L = cfg.labels || {};
     desktopBar = document.createElement("div");
-    desktopBar.id = "omamac-desktop-bar";
+    desktopBar.id = "omacove-desktop-bar";
     desktopBarLabel = document.createElement("span");
     desktopBarLabel.className = "label";
     desktopBar.appendChild(desktopBarLabel);
@@ -200,10 +200,10 @@
     requestAnimationFrame(function () {
       var cs = getComputedStyle(w.el);
       var bg = cs.backgroundColor;
-      if (!bg || bg === "transparent" || /rgba\([^)]*,\s*0\)$/.test(bg)) w.el.classList.add("omamac-card");
+      if (!bg || bg === "transparent" || /rgba\([^)]*,\s*0\)$/.test(bg)) w.el.classList.add("omacove-card");
     });
     var bar = document.createElement("div");
-    bar.className = "omamac-tools";
+    bar.className = "omacove-tools";
     function btn(text, title, fn) {
       var b = document.createElement("button");
       b.textContent = text;
@@ -307,7 +307,7 @@
     window.addEventListener("resize", scheduleLayout);
   }
 
-  window.__omamac = {
+  window.__omacove = {
     register: function (id, factory) {
       var w = widgets[id] || { id: id };
       window.__currentWidget = id;
@@ -322,7 +322,7 @@
       order.push(id);
       mount(w);
       call("Hello", id).then(function (st) {
-        if (st) window.__omamac.state(id, st);
+        if (st) window.__omacove.state(id, st);
       }, function () {});
       if (mode === "desktop" && window.ResizeObserver) new ResizeObserver(scheduleLayout).observe(w.el);
     },

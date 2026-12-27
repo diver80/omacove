@@ -412,7 +412,7 @@ func (a *App) htmlTileView(p *PanelSpec) *mygo.WebView {
 		doc = synthesizeHTMLForPanel(p)
 	}
 	id := p.ID
-	wv.Page().LoadHTML(doc, "https://omamac.local/")
+	wv.Page().LoadHTML(doc, "https://omacove.local/")
 	wv.Page().OnDOMReady(func() {
 		if rt := a.runtimes[id]; rt != nil {
 			a.pushHTMLPanelUpdate(rt)

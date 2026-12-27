@@ -59,7 +59,7 @@ func (e *AIEngine) ActiveProviderSummary() string {
 // TestConnection verifies the active AI provider and returns a short status message + latency.
 func (e *AIEngine) TestConnection(ctx context.Context) (string, error) {
 	start := time.Now()
-	resp, providerUsed, err := e.Complete(ctx, "Reply with the exact string: OMAMAC_AI_OK")
+	resp, providerUsed, err := e.Complete(ctx, "Reply with the exact string: OMACOVE_AI_OK")
 	elapsed := time.Since(start).Round(time.Millisecond)
 	if err != nil {
 		return "", err
