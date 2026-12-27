@@ -99,7 +99,7 @@ func TestAICreatedAndRefinedWidgetsWaitForApproval(t *testing.T) {
 	if js := app.widgetBundleScript(p.ID); !strings.Contains(js, "failed") || strings.Contains(js, "echo 1") {
 		t.Fatalf("the page of a held widget gets its code: %s", js)
 	}
-	if !app.allowPanelShown(p, commandFingerprint(p)) || app.isHeld(p) {
+	if !app.allowPanelShown(p, commandFingerprint(p), widgetVaultDecl(p)) || app.isHeld(p) {
 		t.Fatal("allowing did not let it run")
 	}
 
@@ -123,10 +123,10 @@ func TestAllowOnlyTheShownCode(t *testing.T) {
 	shown := commandFingerprint(p)
 	writeWidgetFile(t, dir, "w.jsx", "export const command = \"echo swapped\"\nexport const render = () => <div/>\n")
 	app.reloadPanelFile("w.jsx")
-	if app.allowPanelShown(p, shown) || !app.isHeld(p) {
+	if app.allowPanelShown(p, shown, widgetVaultDecl(p)) || !app.isHeld(p) {
 		t.Fatal("the click allowed code the user never saw")
 	}
-	if !app.allowPanelShown(p, commandFingerprint(p)) || app.isHeld(p) {
+	if !app.allowPanelShown(p, commandFingerprint(p), widgetVaultDecl(p)) || app.isHeld(p) {
 		t.Fatal("the shown code was not allowed")
 	}
 }

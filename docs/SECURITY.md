@@ -18,17 +18,26 @@ a prompt injection, so **AI output counts as untrusted code**, just like a file 
    nothing is allowed. Only OmaCove's own templates are allowed as delivered.
 2. **All code is in the one file.** Widgets import only OmaCove's runtime modules and data
    files (`.json`, `.css`, `.txt`, `.svg`) inside the widget folder; no other scripts, no
-   `node_modules`, nothing outside the folder or hidden. So the file's fingerprint covers
+   `node_modules`, nothing outside the folder or hidden. Symlinks are resolved first: the real
+   file must be inside the folder, and OmaCove's vault, approvals and config (by name, or any
+   file directly in the config folder) are refused. So the file's fingerprint covers
    everything that runs, and no widget can bundle the vault's file into its page.
 3. **A widget gets only the vault variables it declares.** `export const meta = { vault:
    ["JIRA_X_API_TOKEN"] }`. The list is part of the approved code and shown before approval.
+   It is read from the file's text, never by running it, so it must be a literal list of
+   strings; a computed value (a variable, a condition, a call, `${…}`) grants nothing, and the
+   review box says so. "Allow" stores exactly the list the box showed, bound to the shown
+   fingerprint.
    Widgets without `meta.vault` get the names their code uses (`$NAME`, `${NAME}`,
    `process.env.NAME`, `os.Getenv("NAME")`, `os.environ[...]`, `ENV[...]`, `ENVIRON[...]`,
    `printenv NAME`), worked out when they are allowed and kept with the approval in
    `approved-vault.json` next to the config. **Migration:** on the first start with this
-   version every widget that is already allowed keeps exactly the names its code uses (no
-   longer the whole vault); the detail view shows what it gets. A widget that calls a script
-   file reading other variables must list them in `meta.vault`.
+   version every widget that is already allowed keeps the names its code uses plus the ones
+   read by the local scripts it calls inside the widget folder (`bash ./jira.sh`,
+   `python3 tools/sync.py`, `node x.js`, `./run.sh`) – no longer the whole vault. When such a
+   migrated widget fails, its error says what it gets now, names the scripts OmaCove could
+   not read (outside the folder, missing) and how to fix it: list the variable in
+   `meta.vault` and allow the widget again.
 4. **"Run changed widgets without asking"** (trust the folder, as Übersicht does) runs
    unapproved code, but **without any vault value**: secrets need an approval.
 5. **Built-in modules cannot be claimed.** Only OmaCove's known kinds are built in, never a
@@ -41,7 +50,11 @@ a prompt injection, so **AI output counts as untrusted code**, just like a file 
    wrote is dry: compile, load and render in OmaCove's JS engine without command, `run()`,
    `fetch()` or vault; its command first runs after the approval.
 7. **Pages run commands only as their own widget.** `OmaCove.Run(id, …)` from a web view is
-   refused when that page was not served widget `id`.
+   refused unless that page was served widget `id` and given its code; a call without a
+   known page is refused. The desktop layer runs all widgets of a display in one page (one
+   JS context), where OmaCove cannot tell which widget called: a `run()` there gets only the
+   vault variables that every widget with code in that page was granted, so no widget
+   borrows another's grant.
 
 ## Network (fetch) – decision
 
@@ -59,7 +72,9 @@ addresses the code names.
   anywhere; the approval is the user's judgement of that code. URLs built at runtime are not
   listed in the review box.
 - Widgets that share a desktop page share a JS context: approved widget A can read widget B's
-  state there and call `run()` as B (B's grant).
+  state there and call `run()` as B – with only the vault variables both are granted. A
+  widget whose page-side `run()` needs its own vault variables should not share the desktop
+  with widgets that lack them (its command and engine-side `run()` are unaffected).
 - The "trust the folder" setting runs unapproved code (without vault values) – including its
   network access.
 - Data files a widget imports may change without a new approval (they hold no code).

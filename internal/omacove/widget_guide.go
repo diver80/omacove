@@ -65,7 +65,7 @@ Exports (all optional except render):
 - `+"`className`"+`: a string or `+"`css`…``"+` for the widget's box. Position it with top/left/right/bottom
   on the desktop; without a position OmaCove stacks it on the right. The user moves it with ⌥-drag.
 - `+"`meta`"+`: `+"`title`, `icon`, `subtitle`, `size`"+` (dashboard tile: small, medium, tall or wide) and
-  `+"`vault`"+`: the vault variables the command and run() calls use, e.g. `+"`vault: [\"JIRA_X_API_TOKEN\"]`"+`.
+  `+"`vault`"+`: the vault variables the command and run() calls use, e.g. `+"`vault: [\"JIRA_X_API_TOKEN\"]`"+` – a fixed list of strings (OmaCove reads it from the text; computed values grant nothing).
   A widget gets only these, and only after the user allowed its code in OmaCove.
 
 Approval: a new or changed widget file – also one OmaCove's AI wrote – runs nothing (no

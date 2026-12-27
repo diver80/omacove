@@ -252,7 +252,7 @@ func newApp(configPath string, cli bool) (*App, error) {
 	a.initSignals()
 	a.showHelpModal.Set(!cfg.OnboardingDismissed) // the short guide opens once, on the first start
 	if !cli {
-		a.approved = loadApprovals(approvalsPath(configPath), panels)
+		a.approved = loadApprovalsIn(approvalsPath(configPath), cfg.PanelsDir, panels)
 	}
 	if len(panels) > 0 {
 		a.selectPanel(panels[0].ID)

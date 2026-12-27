@@ -219,7 +219,22 @@ func (a *App) saveExportFile() {
 
 // openImportData shows the import preview for a file's or the clipboard's content.
 func (a *App) openImportData(data []byte, source string) {
+	if a.desktop {
+		// reading the widgets' meta evaluates their top-level code (in OmaCove's engine,
+		// without commands, network or vault): foreign code, so not on the UI thread, where
+		// `while(true){}` would freeze the window
+		go func() {
+			b, err := ParseShareBundle(data)
+			a.updateUI(func() { a.showImportBundle(b, err, source) })
+		}()
+		return
+	}
 	b, err := ParseShareBundle(data)
+	a.showImportBundle(b, err, source)
+}
+
+// showImportBundle opens the import preview for b (on the UI thread).
+func (a *App) showImportBundle(b *ShareBundle, err error, source string) {
 	if err != nil {
 		a.toast(T("⚠️ Import aus ") + source + ": " + err.Error())
 		return

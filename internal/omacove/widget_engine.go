@@ -55,7 +55,8 @@ type widgetEngine struct {
 	mu   sync.Mutex
 	runs map[string]*widgetRun
 
-	served map[*mygo.Page]map[string]bool // page → the widgets whose documents it was served
+	served  map[*mygo.Page]map[string]bool // page → the widgets whose documents it was served
+	bundles map[*mygo.Page]map[string]bool // page → the widgets whose code it was given
 }
 
 // noteServed remembers that page pg was served a document with the widgets ids.
@@ -73,6 +74,28 @@ func (e *widgetEngine) noteServed(pg *mygo.Page, ids []string) {
 		m[id] = true
 	}
 	e.served[pg] = m // a page shows one document at a time: the last one counts
+	if e.bundles != nil {
+		delete(e.bundles, pg) // the new document loads its code anew
+	}
+}
+
+// noteBundle remembers that page pg was given the code of widget id (it was allowed then).
+func (e *widgetEngine) noteBundle(pg *mygo.Page, id string) {
+	if e == nil || pg == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.served[pg][id] {
+		return
+	}
+	if e.bundles == nil {
+		e.bundles = map[*mygo.Page]map[string]bool{}
+	}
+	if e.bundles[pg] == nil {
+		e.bundles[pg] = map[string]bool{}
+	}
+	e.bundles[pg][id] = true
 }
 
 // pageServes reports whether page pg shows widget id.
@@ -80,6 +103,28 @@ func (e *widgetEngine) pageServes(pg *mygo.Page, id string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.served[pg][id]
+}
+
+// pageCallers tells who may be behind a call of page pg in the name of widget id: ok only
+// when pg is known, shows id and was given its code; others are the other widgets whose
+// code runs in the same page (the desktop layer shows all widgets of a display in one
+// page, one JavaScript context: any of them can call in the name of any other).
+func (e *widgetEngine) pageCallers(pg *mygo.Page, id string) (others []string, ok bool) {
+	if e == nil || pg == nil {
+		return nil, false // unknown caller: refused, never unchecked
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.served[pg][id] || !e.bundles[pg][id] {
+		return nil, false
+	}
+	for o := range e.bundles[pg] {
+		if o != id {
+			others = append(others, o)
+		}
+	}
+	sort.Strings(others)
+	return others, true
 }
 
 func (e *widgetEngine) get(id string) *widgetRun {
@@ -307,7 +352,7 @@ func (a *App) widgetRunOnce(wr *widgetRun, l *widgetLogic, shell string, isFunc 
 	switch {
 	case isFunc:
 		if err := l.runFunctionCommand(); err != nil {
-			runErr = err.Error()
+			runErr = withMigrationHint(err.Error(), a.approved.migrationHint(wr.id, wr.fp))
 		}
 	case shell != "":
 		if isMobile() {
@@ -320,6 +365,9 @@ func (a *App) widgetRunOnce(wr *widgetRun, l *widgetLogic, shell string, isFunc 
 		}
 		start := time.Now()
 		out, errText, exit := a.execWidgetShell(wr.id, wr.fp, shell)
+		if exit != 0 {
+			errText = withMigrationHint(errText, a.approved.migrationHint(wr.id, wr.fp))
+		}
 		l.commandRan(out, errText)
 		run := panelRun{At: start, Duration: time.Since(start), Exit: exit, Output: maskSecrets(firstLines(out, 8, 200))}
 		if errText != "" && strings.TrimSpace(out) == "" {
@@ -405,6 +453,12 @@ func runWidgetShell(dir string, extraEnv []string, cmdStr string) (out, errText 
 // ---- logicHost: what a widget's code reaches from OmaCove's engine ----
 
 func (a *App) runWidgetCommand(id, cmd string) (string, error) {
+	return a.runWidgetCommandShared(id, cmd, nil)
+}
+
+// runWidgetCommandShared runs cmd for widget id with the vault variables of its grant that
+// the grants of the widgets others (sharing its page) also hold.
+func (a *App) runWidgetCommandShared(id, cmd string, others []string) (string, error) {
 	if isMobile() {
 		return "", errors.New(T("Shell-Befehle sind auf Mobilgeräten nicht verfügbar"))
 	}
@@ -412,7 +466,21 @@ func (a *App) runWidgetCommand(id, cmd string) (string, error) {
 	if wr == nil || wr.held || !a.widgetAllowed(id, wr.fp) {
 		return "", errors.New(T("Wartet auf deine Freigabe in OmaCove"))
 	}
-	out, errText, exit := a.execWidgetShell(id, wr.fp, cmd)
+	env := a.widgetVaultEnv(id, wr.fp)
+	for _, o := range others {
+		ofp := ""
+		if owr := a.eng.get(o); owr != nil && !owr.held {
+			ofp = owr.fp
+		}
+		env = onlyVariables(env, a.approved.vaultFor(o, ofp))
+	}
+	out, errText, exit := runWidgetShell(a.Config.PanelsDir, env, cmd)
+	if exit != 0 {
+		if hint := a.approved.migrationHint(id, wr.fp); hint != "" {
+			logf("widget", "%s: run() failed (exit %d) – %s", id, exit, hint)
+			errText = withMigrationHint(errText, hint)
+		}
+	}
 	if exit != 0 && strings.TrimSpace(out) == "" {
 		return out, errors.New(errText)
 	}
@@ -529,14 +597,24 @@ func (b *WidgetBridge) Hello(ctx context.Context, id string) (json.RawMessage, e
 // that was served widget id may run commands as it: the code of one widget must not borrow
 // another's vault variables.
 func (b *WidgetBridge) Run(ctx context.Context, id, cmd string) (string, error) {
-	if b.a.eng == nil {
+	return b.a.runFromPage(mygo.CallerPage(ctx), id, cmd)
+}
+
+// runFromPage runs cmd for widget id, called by page pg. Only a page that shows widget id
+// and was given its code may run it, and an unknown page none (fail closed). A page that
+// runs the code of several widgets (the desktop layer) cannot tell which of them called:
+// the command then gets only the vault variables every widget in that page was granted,
+// so that no widget borrows another's grant.
+func (a *App) runFromPage(pg *mygo.Page, id, cmd string) (string, error) {
+	if a.eng == nil {
 		return "", errors.New("no widgets")
 	}
-	if pg := mygo.CallerPage(ctx); pg != nil && !b.a.eng.pageServes(pg, id) {
-		logf("widget", "%s: run() refused – the calling page does not show this widget", id)
-		return "", errors.New("this page does not show widget " + id)
+	others, ok := a.eng.pageCallers(pg, id)
+	if !ok {
+		logf("widget", "%s: run() refused – the calling page does not show this widget's code", id)
+		return "", errors.New("this page does not run widget " + id)
 	}
-	return b.a.runWidgetCommand(id, cmd)
+	return a.runWidgetCommandShared(id, cmd, others)
 }
 
 // Dispatch hands an event of a page to the widget's updateState.
@@ -662,6 +740,9 @@ func (a *App) serveWidgets(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "bundle/"), ".js")
 		var js string
 		mygo.RunOnMain(func() { js = a.widgetBundleScript(id) })
+		if strings.Contains(js, "window.__omamac.register(") {
+			a.eng.noteBundle(mygo.CallerPage(r.Context()), id) // its code now runs in that page
+		}
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(js))
@@ -880,4 +961,16 @@ func (a *App) reloadWidgetPages() {
 	if a.desktop {
 		a.reloadDesktopLayers()
 	}
+}
+
+// withMigrationHint adds the hint of a widget taken over from before (migrationHint) to the
+// error of its failed run, so that the widget and its detail view say why it may fail.
+func withMigrationHint(errText, hint string) string {
+	if hint == "" || strings.Contains(errText, hint) {
+		return errText
+	}
+	if strings.TrimSpace(errText) == "" {
+		return hint
+	}
+	return errText + "\n" + hint
 }

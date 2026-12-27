@@ -152,6 +152,9 @@ var dataImportExts = map[string]bool{".json": true, ".css": true, ".txt": true, 
 // from node_modules, nothing outside the folder or hidden (the vault's file, .omamac).
 func importGuard(dir string) api.Plugin {
 	root, _ := filepath.Abs(dir)
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
 	return api.Plugin{
 		Name: "omamac-import-guard",
 		Setup: func(b api.PluginBuild) {
@@ -164,6 +167,16 @@ func importGuard(dir string) api.Plugin {
 						return api.OnResolveResult{}, fmt.Errorf("import %q: a widget imports only uebersicht, omacove, react/preact and data files next to it", args.Path)
 					}
 					abs := filepath.Clean(filepath.Join(args.ResolveDir, args.Path))
+					// esbuild reads what a link points to: the checks run on the real file, so
+					// that "./settings.json" → ~/.config/omacove/vault.json is refused
+					real, err := filepath.EvalSymlinks(abs)
+					if err != nil {
+						return api.OnResolveResult{}, fmt.Errorf("import %q: %v", args.Path, err)
+					}
+					if isSecretStoreFile(abs) || isSecretStoreFile(real) {
+						return api.OnResolveResult{}, fmt.Errorf("import %q: not OmaCove's vault or approvals", args.Path)
+					}
+					abs = real
 					rel, err := filepath.Rel(root, abs)
 					if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 						return api.OnResolveResult{}, fmt.Errorf("import %q: only files in the widget folder", args.Path)
@@ -180,4 +193,29 @@ func importGuard(dir string) api.Plugin {
 				})
 		},
 	}
+}
+
+// secretStoreNames are the files of OmaCove's vault and approvals: never part of a widget.
+var secretStoreNames = map[string]bool{
+	"vault.json": true, "approved-commands.json": true, "approved-vault.json": true, "config.json": true,
+}
+
+// isSecretStoreFile reports whether path is one of OmaCove's secret stores: by name, or a
+// file directly in OmaCove's config folder (vault, approvals, config).
+func isSecretStoreFile(path string) bool {
+	if secretStoreNames[strings.ToLower(filepath.Base(path))] {
+		return true
+	}
+	for _, dir := range []string{filepath.Dir(DefaultVaultPath()), filepath.Dir(DefaultConfigPath())} {
+		dirs := []string{dir}
+		if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
+			dirs = append(dirs, real)
+		}
+		for _, d := range dirs {
+			if filepath.Dir(path) == d {
+				return true
+			}
+		}
+	}
+	return false
 }

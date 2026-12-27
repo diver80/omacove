@@ -69,6 +69,7 @@ type widgetMeta struct {
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
 	// Vault names the vault variables the widget's command and run() calls need. Only these
+	// (read from the source text by staticVault, never from this evaluated value)
 	// reach it, once the user allowed its code. nil: not declared (the names its code uses
 	// are worked out when it is allowed).
 	Vault []string `json:"vault"`

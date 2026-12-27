@@ -863,7 +863,7 @@ func (a *App) panelStatusLine(p *PanelSpec) (status, text string) {
 // section of the detail column).
 func (a *App) renderReviewBox(p *PanelSpec) {
 	shownFP := commandFingerprint(p) // what the button allows: exactly the code shown here
-	vars, declared := widgetVaultVars(p)
+	shown := widgetVaultDecl(p)      // read from the text (cached), nothing of the widget runs
 	ui.Column().Key("review-"+p.ID+"-"+shortKey(shownFP)).Style(s.Width(s.Fill), s.Padding(12, 14), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Warning), s.Background(s.Palette.Warning.Alpha(0.08)), s.Gap(8)).Children(func() {
 		ui.Text(T("Code prüfen")).Style(s.FontSize(13), s.FontWeight(s.Bold))
 		ui.Text(T("Neuer oder geänderter Code – von der KI, einem Agenten, einem Editor oder einem Import. Nichts davon läuft, bevor du genau diesen Code freigibst: weder Befehl noch run() noch sein JavaScript (das Daten per fetch senden könnte).")).
@@ -883,7 +883,7 @@ func (a *App) renderReviewBox(p *PanelSpec) {
 				}
 			})
 		})
-		ui.Text(vaultGrantText(vars, declared)).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.Width(s.Fill))
+		ui.Text(vaultDeclText(shown)).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.Width(s.Fill))
 		if hosts := codeHosts(p); len(hosts) > 0 {
 			ui.Text(T("Adressen im Code: ")+strings.Join(hosts, ", ")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
 		}
@@ -895,10 +895,18 @@ func (a *App) renderReviewBox(p *PanelSpec) {
 				})
 			}
 			ui.PrimaryButton(T("Freigeben")).Key("review-allow-" + p.ID).Tooltip(T("Genau dieser Code läuft ab jetzt, mit den genannten Tresor-Variablen")).OnClick(a.do(func() {
-				a.allowPanelShown(p, shownFP)
+				a.allowPanelShown(p, shownFP, shown)
 			}))
 		})
 	})
+}
+
+// vaultDeclText says what the review box allows from the vault.
+func vaultDeclText(d vaultDecl) string {
+	if d.Dynamic {
+		return T("Bekommt keine Tresor-Variablen: meta.vault ist keine feste Liste (z. B. vault: [\"JIRA_TOKEN\"]) – berechnete Werte gelten nicht")
+	}
+	return vaultGrantText(d.Vars, d.Declared)
 }
 
 // vaultGrantText says which vault variables a widget gets.
