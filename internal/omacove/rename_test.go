@@ -147,12 +147,12 @@ func TestMoveSecrets(t *testing.T) {
 	oldItem := &memSecrets{items: map[string][]byte{secretsKey: []byte(`{"vault:A":"old-a","jira:i1":"tok"}`)}}
 	oldVault := &memSecrets{items: map[string][]byte{"B": []byte("old-b"), "OTHER": []byte("x")}}
 	current := &memSecrets{items: map[string][]byte{secretsKey: []byte(`{"vault:A":"new-a"}`)}}
-	if err := moveSecrets(oldItem, oldVault, current, []string{"A", "B"}); err != nil {
+	if _, err := moveSecrets(oldItem, oldVault, current, []string{"A", "B"}); err != nil {
 		t.Fatal(err)
 	}
 	var got map[string]string
 	_ = json.Unmarshal(current.items[secretsKey], &got)
-	if got["vault:A"] != "new-a" || got["jira:i1"] != "tok" || got["vault:B"] != "old-b" || len(got) != 3 {
+	if got["vault:A"] != "new-a" || got["jira:i1"] != "tok" || got["vault:B"] != "old-b" || got[legacySecretPrefix+"vault:A"] != "old-a" || len(got) != 4 {
 		t.Fatalf("merged: %v", got)
 	}
 	if _, ok := oldItem.items[secretsKey]; ok {
@@ -161,14 +161,14 @@ func TestMoveSecrets(t *testing.T) {
 	if _, ok := oldVault.items["B"]; ok {
 		t.Fatal("old per-value item left")
 	}
-	if err := moveSecrets(oldItem, oldVault, current, []string{"A", "B"}); err != nil { // again: nothing
+	if _, err := moveSecrets(oldItem, oldVault, current, []string{"A", "B"}); err != nil { // again: nothing
 		t.Fatal(err)
 	}
 
 	// An unreadable item of OmaCove's is never overwritten.
 	broken := &memSecrets{items: map[string][]byte{secretsKey: []byte("{")}}
 	oldItem = &memSecrets{items: map[string][]byte{secretsKey: []byte(`{"vault:A":"a"}`)}}
-	if err := moveSecrets(oldItem, &memSecrets{items: map[string][]byte{}}, broken, nil); err == nil || string(broken.items[secretsKey]) != "{" {
+	if _, err := moveSecrets(oldItem, &memSecrets{items: map[string][]byte{}}, broken, nil); err == nil || string(broken.items[secretsKey]) != "{" {
 		t.Fatal("overwrote an unreadable item")
 	}
 	if _, ok := oldItem.items[secretsKey]; !ok {

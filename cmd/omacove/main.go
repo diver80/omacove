@@ -24,20 +24,20 @@ func main() {
 		fmt.Fprint(flag.CommandLine.Output(), "\nCommands for agents and scripts: omacove help\n")
 	}
 	flag.Parse()
-	var notices []string
-	if *configPath == omacove.DefaultConfigPath() {
-		notices = omacove.MigrateFromOmaMac() // once: the data of 1.x (legacy.go)
-	}
 
 	// Commands for coding agents in the panels folder (AGENTS.md): check, vars, log, help.
+	// They never migrate the data of 1.x; they only point at the app (legacy.go).
 	if *checkFile != "" {
+		omacove.MigrateForStart(*configPath, false, os.Stderr)
 		os.Exit(omacove.RunCLI(*configPath, []string{"check", *checkFile}, os.Stdout, os.Stderr))
 	}
 	// Linux: `omacove open …` (Waybar's modules, keys) goes to the running app, or starts it.
 	openCmd := runtime.GOOS == "linux" && flag.Arg(0) == "open"
 	if flag.NArg() > 0 && !openCmd {
+		omacove.MigrateForStart(*configPath, false, os.Stderr)
 		os.Exit(omacove.RunCLI(*configPath, flag.Args(), os.Stdout, os.Stderr))
 	}
+	notices := omacove.MigrateForStart(*configPath, true, os.Stderr) // once: the data of 1.x
 
 	mygo.App.SetName("OmaCove")
 	if runtime.GOOS == "linux" && !mygo.App.RequestSingleInstanceLock() {

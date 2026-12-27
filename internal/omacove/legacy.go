@@ -12,10 +12,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -41,20 +44,58 @@ func MigrateFromOmaMac() []string {
 		return nil
 	}
 	notes := migrateConfigDir(home)
-	migrateSecrets(home)
+	notes = append(notes, migrateSecrets(home)...)
 	switch goos {
 	case "linux":
 		migrateWaybar(home)
 		migrateOmarchyShell(home)
 		migrateLinuxInstall(home)
 	case "darwin":
-		migrateMacOS(home)
+		notes = append(notes, migrateMacOS(home)...)
 	}
 	migrateUserData()
 	for _, n := range notes {
 		logf("migrate", "%s", n)
 	}
 	return notes
+}
+
+// migrateFromOmaMac is what a start of the app runs; tests swap it.
+var migrateFromOmaMac = MigrateFromOmaMac
+
+// MigrateForStart runs the migration for a start of the app (gui) with the default
+// configuration and returns its notices for the main window. A command line start (check,
+// vars, log …) never migrates – no Keychain prompt during an agent's run, no notice that
+// nobody sees – and only says on stderr that the app should be started once.
+func MigrateForStart(configPath string, gui bool, stderr io.Writer) []string {
+	if configPath != DefaultConfigPath() {
+		return nil
+	}
+	if gui {
+		return migrateFromOmaMac()
+	}
+	if legacyDataPresent() {
+		fmt.Fprintln(stderr, T("OmaCove: Daten von OmaMac 1.x gefunden – starte die App einmal, damit sie übernommen werden."))
+	}
+	return nil
+}
+
+// legacyDataPresent tells whether OmaMac's configuration folder is still there (without
+// asking the Keychain).
+func legacyDataPresent() bool {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return false
+	}
+	fi, err := os.Lstat(filepath.Join(home, ".config", legacyName))
+	if err != nil {
+		return false
+	}
+	if fi.Mode()&os.ModeSymlink != 0 { // a dotfiles link stays; its folder was copied once
+		_, err := os.Stat(filepath.Join(home, ".config", "omacove", fromLinkMarker))
+		return err != nil
+	}
+	return true
 }
 
 // ---- the configuration folder ----
@@ -70,9 +111,8 @@ func migrateConfigDir(home string) []string {
 	if err != nil {
 		return nil
 	}
-	if fi.Mode()&os.ModeSymlink != 0 { // the link an earlier 2.0 build left
-		_ = os.Remove(oldDir)
-		return nil
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return migrateConfigLink(oldDir, newDir)
 	}
 	if !fi.IsDir() {
 		return nil
@@ -107,6 +147,123 @@ func migrateConfigDir(home string) []string {
 	}
 	rewriteConfigPaths(filepath.Join(newDir, "config.json"), oldDir, newDir)
 	return notes
+}
+
+// fromLinkMarker in the new folder records that the folder behind a link at the old place
+// was copied over, so the copy happens once.
+const fromLinkMarker = ".from-1.x-link"
+
+// migrateConfigLink handles ~/.config/omamac as a link. The link an earlier 2.0 build left
+// (to ~/.config/omacove) goes. Any other link – dotfiles, stow – points at the user's 1.x
+// data: that folder is copied into the new one (merged like a folder at the old place),
+// and neither the link nor its target are touched.
+func migrateConfigLink(oldDir, newDir string) []string {
+	target, err := filepath.EvalSymlinks(oldDir)
+	if err != nil {
+		logf("migrate", "%s: dangling link left alone: %v", oldDir, err)
+		return nil
+	}
+	if resolvedNew, err := filepath.EvalSymlinks(newDir); err == nil && resolvedNew == target {
+		_ = os.Remove(oldDir) // the link an earlier 2.0 build left
+		return nil
+	}
+	if fi, err := os.Stat(target); err != nil || !fi.IsDir() {
+		logf("migrate", "%s: link to %s left alone (no folder)", oldDir, target)
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(newDir, fromLinkMarker)); err == nil {
+		return nil // copied on an earlier start
+	}
+	conflicts := filepath.Join(newDir, "from-1.x-"+time.Now().Format("20060102-150405"))
+	copied, kept, err := copyMergeDir(target, newDir, conflicts)
+	if err != nil {
+		return []string{fmt.Sprintf(T("OmaCove hat %s (Link auf %s) nur zum Teil nach %s kopiert: %v"), oldDir, target, newDir, err)}
+	}
+	_ = os.WriteFile(filepath.Join(newDir, fromLinkMarker), []byte(target+"\n"), 0o600)
+	for _, name := range []string{filepath.Join("bin", legacyName), legacyName + ".log", legacyName + ".log.1"} {
+		_ = os.Remove(filepath.Join(newDir, name))
+	}
+	cfgPath := filepath.Join(newDir, "config.json")
+	rewriteConfigPaths(cfgPath, oldDir, newDir)
+	rewriteConfigPaths(cfgPath, target, newDir)
+	note := fmt.Sprintf(T("OmaCove hat %s aus %s (Link %s) übernommen: %d kopiert."), newDir, target, oldDir, copied)
+	if kept > 0 {
+		note = fmt.Sprintf(T("OmaCove hat %s aus %s (Link %s) übernommen: %d kopiert, %d gab es schon – deren alte Fassungen liegen in %s."), newDir, target, oldDir, copied, kept, conflicts)
+	}
+	return []string{note + " " + fmt.Sprintf(T("Der Link und %s bleiben unverändert; entferne sie selbst, wenn du sie nicht mehr brauchst."), target)}
+}
+
+// copyMergeDir is mergeDir by copying: src stays as it is.
+func copyMergeDir(src, dst, conflicts string) (copied, kept int, err error) {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, e := range entries {
+		from, to := filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())
+		toInfo, statErr := os.Lstat(to)
+		switch {
+		case errors.Is(statErr, os.ErrNotExist):
+			if err := copyTree(from, to); err != nil {
+				return copied, kept, err
+			}
+			copied++
+		case statErr != nil:
+			return copied, kept, statErr
+		case e.IsDir() && toInfo.IsDir():
+			c, k, err := copyMergeDir(from, to, filepath.Join(conflicts, e.Name()))
+			copied, kept = copied+c, kept+k
+			if err != nil {
+				return copied, kept, err
+			}
+		default:
+			if err := copyTree(from, filepath.Join(conflicts, e.Name())); err != nil {
+				return copied, kept, err
+			}
+			kept++
+		}
+	}
+	return copied, kept, nil
+}
+
+// copyTree copies the file, link or folder src to dst (modes kept, links as links).
+func copyTree(src, dst string) error {
+	fi, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0:
+		link, err := os.Readlink(src)
+		if err != nil {
+			return err
+		}
+		return os.Symlink(link, dst)
+	case fi.IsDir():
+		if err := os.MkdirAll(dst, fi.Mode().Perm()|0o700); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(src)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if err := copyTree(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+				return err
+			}
+		}
+		return nil
+	case fi.Mode().IsRegular():
+		data, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, fi.Mode().Perm())
+	}
+	return nil // sockets and the like: nothing to keep
 }
 
 // mergeDir moves what is in src into dst: entries dst lacks move, folders both have are
@@ -250,47 +407,98 @@ var legacySecretStores = func() (oldItem, oldVault, current secretItems) {
 }
 
 // migrateSecrets moves the secrets of the old service into OmaCove's item and deletes
-// the old items. Values OmaCove has already keep theirs.
-func migrateSecrets(home string) {
+// the old items. Values OmaCove has already keep theirs; a different 1.x value is kept
+// beside it (see moveSecrets).
+func migrateSecrets(home string) []string {
 	if envVar("NO_KEYCHAIN") == "1" {
-		return
+		return nil
 	}
 	oldItem, oldVault, current := legacySecretStores()
 	names := vaultNames(filepath.Join(home, ".config", "omacove"))
-	if err := moveSecrets(oldItem, oldVault, current, names); err != nil {
+	notes, err := moveSecrets(oldItem, oldVault, current, names)
+	if err != nil {
 		logf("migrate", "secrets not moved: %v", err)
+		notes = append(notes, fmt.Sprintf(T("OmaCove konnte die Geheimnisse von OmaMac nicht übernehmen (%v); sie bleiben im alten Schlüsselbund-Eintrag."), err))
+	}
+	return notes
+}
+
+// legacySecretPrefix marks a 1.x value kept beside a different one of OmaCove's.
+const legacySecretPrefix = "from-1.x:"
+
+// keepLegacySecret puts the 1.x value v of key into merged: under key when OmaCove has
+// none, beside it under from-1.x:key (or from-1.x-N:key) when OmaCove has a different
+// one. It returns whether merged changed and the name a different value is kept under.
+func keepLegacySecret(merged map[string]string, key, v string) (changed bool, keptAs string) {
+	if v == "" {
+		return false, ""
+	}
+	cur, ok := merged[key]
+	if !ok {
+		merged[key] = v
+		return true, ""
+	}
+	if cur == v {
+		return false, ""
+	}
+	for i := 1; ; i++ {
+		name := legacySecretPrefix + key
+		if i > 1 {
+			name = fmt.Sprintf("from-1.x-%d:%s", i, key)
+		}
+		have, ok := merged[name]
+		if !ok {
+			merged[name] = v
+			return true, name
+		}
+		if have == v {
+			return false, "" // kept on an earlier run
+		}
 	}
 }
 
 // moveSecrets merges the item "secrets" of oldItem – and, for the vault names given, the
 // per-value items of oldVault (before 1.8.1) – into the item of current, then deletes the
-// old ones.
-func moveSecrets(oldItem, oldVault, current secretItems, names []string) error {
+// old ones, but only once the new item reads back with every value. A 1.x value that
+// differs from OmaCove's is kept under from-1.x:<key>; the notes name such keys, never
+// values.
+func moveSecrets(oldItem, oldVault, current secretItems, names []string) ([]string, error) {
 	merged := map[string]string{}
 	raw, err := current.Get(secretsKey)
 	switch {
 	case err == nil:
 		if err := json.Unmarshal(raw, &merged); err != nil {
-			return fmt.Errorf("OmaCove's item is unreadable: %w", err)
+			return nil, fmt.Errorf("OmaCove's item is unreadable: %w", err)
 		}
 	case !errors.Is(err, mygo.ErrSecretNotFound):
-		return err // never overwrite an item we could not read
+		return nil, err // never overwrite an item we could not read
 	}
 	changed := false
+	var keptAside []string
+	keep := func(key, v string) {
+		c, as := keepLegacySecret(merged, key, v)
+		changed = changed || c
+		if as != "" {
+			keptAside = append(keptAside, as)
+		}
+	}
 	oldRaw, err := oldItem.Get(secretsKey)
 	hadOld := err == nil
 	if hadOld {
 		var old map[string]string
 		if err := json.Unmarshal(oldRaw, &old); err != nil {
-			return fmt.Errorf("the old item is unreadable: %w", err)
+			return nil, fmt.Errorf("the old item is unreadable: %w", err)
 		}
-		for k, v := range old {
-			if _, ok := merged[k]; !ok && v != "" {
-				merged[k], changed = v, true
-			}
+		keys := make([]string, 0, len(old))
+		for k := range old {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			keep(k, old[k])
 		}
 	} else if !errors.Is(err, mygo.ErrSecretNotFound) {
-		return err
+		return nil, err
 	}
 	var oldValues []string
 	for _, n := range names {
@@ -299,17 +507,29 @@ func moveSecrets(oldItem, oldVault, current secretItems, names []string) error {
 			continue
 		}
 		oldValues = append(oldValues, n)
-		if _, ok := merged["vault:"+n]; !ok && len(v) > 0 {
-			merged["vault:"+n], changed = string(v), true
-		}
+		keep("vault:"+n, string(v))
 	}
 	if changed {
 		data, err := json.Marshal(merged)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := current.Set(secretsKey, data); err != nil {
-			return err
+			return nil, err
+		}
+	}
+	// The old entries go only when OmaCove's item reads back with every value.
+	if hadOld || len(oldValues) > 0 {
+		back, err := current.Get(secretsKey)
+		var got map[string]string
+		if err == nil {
+			err = json.Unmarshal(back, &got)
+		}
+		if err == nil && !maps.Equal(got, merged) {
+			err = errors.New("OmaCove's item does not read back as written")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("old entries kept: %w", err)
 		}
 	}
 	if hadOld {
@@ -321,7 +541,10 @@ func moveSecrets(oldItem, oldVault, current secretItems, names []string) error {
 	if changed {
 		logf("migrate", "secrets moved from %s to %s", legacyIdentifier, secretsService)
 	}
-	return nil
+	if len(keptAside) == 0 {
+		return nil, nil
+	}
+	return []string{fmt.Sprintf(T("OmaCove hatte für einige Geheimnisse schon eigene Werte, die in OmaMac anders lauteten. Die alten Werte liegen im Schlüsselbund-Eintrag %s unter: %s"), secretsService, strings.Join(keptAside, ", "))}, nil
 }
 
 // vaultNames are the variables of the vault files in dir (the names only).
@@ -421,6 +644,10 @@ func migrateWaybarDir(dir, bin string) (changed bool, err error) {
 				if strings.Contains(s, waybarCSSStart) {
 					repl = ""
 				}
+				backup := fmt.Sprintf("%s.omacove-backup-%s", css, time.Now().Format("20060102-150405"))
+				if err := os.WriteFile(backup, style, 0o644); err != nil {
+					return changed, err
+				}
 				if err := os.WriteFile(css, []byte(s[:i]+repl+s[end:]), 0o644); err != nil {
 					return changed, err
 				}
@@ -431,11 +658,18 @@ func migrateWaybarDir(dir, bin string) (changed bool, err error) {
 	return changed, nil
 }
 
-var reLegacyWaybarModule = regexp.MustCompile(`"custom/` + legacyName + `(-[0-9]+)?",\s*`)
+var (
+	reLegacyWaybarModule     = regexp.MustCompile(`"custom/` + legacyName + `(-[0-9]+)?"\s*,\s*`)        // another follows
+	reLegacyWaybarModuleLast = regexp.MustCompile(`\s*,\s*"custom/` + legacyName + `(-[0-9]+)?"(\s*\])`) // the last one
+	reLegacyWaybarModuleOnly = regexp.MustCompile(`\[\s*"custom/` + legacyName + `(-[0-9]+)?"\s*\]`)     // the only one
+)
 
-// removeLegacyWaybarModules takes OmaMac's module names out of a configuration.
+// removeLegacyWaybarModules takes OmaMac's module names out of a configuration's arrays,
+// wherever they stand in them.
 func removeLegacyWaybarModules(text string) string {
-	return reLegacyWaybarModule.ReplaceAllString(text, "")
+	text = reLegacyWaybarModule.ReplaceAllString(text, "")
+	text = reLegacyWaybarModuleLast.ReplaceAllString(text, "$2")
+	return reLegacyWaybarModuleOnly.ReplaceAllString(text, "[]")
 }
 
 // removeIncludeEntry takes the quoted path inc out of "include".
@@ -519,33 +753,29 @@ func migrateLinuxInstall(home string) {
 
 // ---- macOS ----
 
-// migrateMacOS moves the login item and the preferences to OmaCove's identifier and
-// removes OmaMac's logs and caches.
-func migrateMacOS(home string) {
-	oldAgent := filepath.Join(home, "Library", "LaunchAgents", legacyIdentifier+".plist")
-	if _, err := os.Stat(oldAgent); err == nil {
+// The macOS tools the migration calls; tests swap them.
+var (
+	// runDefaults runs /usr/bin/defaults with args and stdin and returns its output.
+	runDefaults = func(stdin []byte, args ...string) ([]byte, error) {
+		cmd := exec.Command("defaults", args...)
+		if stdin != nil {
+			cmd.Stdin = bytes.NewReader(stdin)
+		}
+		return cmd.Output()
+	}
+	bootoutLegacyAgent = func() {
 		_ = exec.Command("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", os.Getuid(), legacyIdentifier)).Run()
-		if err := os.Remove(oldAgent); err == nil {
-			if !IsLaunchAtLoginEnabled() {
-				_ = SetLaunchAtLogin(true)
-			}
-			logf("migrate", "login item %s → %s", legacyIdentifier, launchAgentLabel)
-		}
 	}
-	oldPrefs := filepath.Join(home, "Library", "Preferences", legacyIdentifier+".plist")
-	if _, err := os.Stat(oldPrefs); err == nil {
-		newPrefs := filepath.Join(home, "Library", "Preferences", launchAgentLabel+".plist")
-		if _, err := os.Stat(newPrefs); errors.Is(err, os.ErrNotExist) {
-			if data, err := exec.Command("defaults", "export", legacyIdentifier, "-").Output(); err == nil {
-				imp := exec.Command("defaults", "import", launchAgentLabel, "-")
-				imp.Stdin = bytes.NewReader(data)
-				_ = imp.Run()
-			}
-		}
-		_ = exec.Command("defaults", "delete", legacyIdentifier).Run()
-		_ = os.Remove(oldPrefs)
-		logf("migrate", "preferences %s → %s", legacyIdentifier, launchAgentLabel)
-	}
+	loginItemEnabled = IsLaunchAtLoginEnabled
+	setLoginItem     = SetLaunchAtLogin
+)
+
+// migrateMacOS moves the login item and the preferences to OmaCove's identifier and
+// removes OmaMac's logs and caches. It returns what the user should read.
+func migrateMacOS(home string) []string {
+	var notes []string
+	notes = append(notes, migrateLoginItem(home)...)
+	notes = append(notes, migratePreferences(home)...)
 	for _, dir := range []string{
 		filepath.Join(home, "Library", "Logs", legacyTitle),
 		filepath.Join(home, "Library", "Caches", legacyTitle),
@@ -553,6 +783,53 @@ func migrateMacOS(home string) {
 	} {
 		_ = os.RemoveAll(dir)
 	}
+	return notes
+}
+
+// migrateLoginItem replaces OmaMac's LaunchAgent by OmaCove's. When OmaCove's cannot be
+// written, the user is told: the login item is gone otherwise without a word.
+func migrateLoginItem(home string) []string {
+	oldAgent := filepath.Join(home, "Library", "LaunchAgents", legacyIdentifier+".plist")
+	if _, err := os.Stat(oldAgent); err != nil {
+		return nil
+	}
+	bootoutLegacyAgent()
+	if err := os.Remove(oldAgent); err != nil {
+		logf("migrate", "%s not removed: %v", oldAgent, err)
+		return nil
+	}
+	if !loginItemEnabled() {
+		if err := setLoginItem(true); err != nil {
+			logf("migrate", "login item not re-created: %v", err)
+			return []string{fmt.Sprintf(T("OmaCove konnte den Anmeldestart von OmaMac nicht übernehmen (%v). Schalte „Beim Anmelden starten“ in den Einstellungen wieder ein."), err)}
+		}
+	}
+	logf("migrate", "login item %s → %s", legacyIdentifier, launchAgentLabel)
+	return nil
+}
+
+// migratePreferences moves OmaMac's preferences domain to OmaCove's. The old domain is
+// deleted only when OmaCove has its own already or the import succeeded.
+func migratePreferences(home string) []string {
+	oldPrefs := filepath.Join(home, "Library", "Preferences", legacyIdentifier+".plist")
+	if _, err := os.Stat(oldPrefs); err != nil {
+		return nil
+	}
+	newPrefs := filepath.Join(home, "Library", "Preferences", launchAgentLabel+".plist")
+	if _, err := os.Stat(newPrefs); errors.Is(err, os.ErrNotExist) {
+		data, err := runDefaults(nil, "export", legacyIdentifier, "-")
+		if err == nil {
+			_, err = runDefaults(data, "import", launchAgentLabel, "-")
+		}
+		if err != nil {
+			logf("migrate", "preferences not moved, %s kept: %v", oldPrefs, err)
+			return []string{fmt.Sprintf(T("OmaCove konnte die Einstellungen von OmaMac nicht übernehmen (%v); %s bleibt erhalten."), err, oldPrefs)}
+		}
+	}
+	_, _ = runDefaults(nil, "delete", legacyIdentifier)
+	_ = os.Remove(oldPrefs)
+	logf("migrate", "preferences %s → %s", legacyIdentifier, launchAgentLabel)
+	return nil
 }
 
 // migrateUserData moves the app's own folder of mygo (window states) from OmaMac's name
