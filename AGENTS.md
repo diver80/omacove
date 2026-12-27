@@ -46,13 +46,15 @@ gaps"; never add a new one.
   names, never as a way for the app or a page to run code.
 - **Web views run widget JavaScript:** a page reaches Go only through `WidgetBridge` (`mygo.BindAs("OmaCove", …)`). Every bridge method
   that runs, opens or changes something must check that the widget id is the page's own (never trust an id the page passes) and its
-  approval; `Open` (`openURL`) only opens `http(s)://` and `mailto:`, never files or commands.
+  approval. This holds for sidebar and desktop methods too (`ToggleDesktop`, `Move`): a page acts only on its own widget.
+  `Open` (`openURL`) only opens `http(s)://` and `mailto:`, never files or commands.
   `fetch()` in the goja engine allows only `http(s)://`. Never pass vault values into a page or into `initialState`.
-- **Known gaps on this branch (fixed by #15):** here the code does not yet hold the rules above:
+- **Known gaps on this branch (to be fixed by #15):** here the code does not yet hold the rules above:
   - the AI check runs the AI-written `command` and its `run()` calls with vault values before any approval (`ai.go:656` `writeWidget`
     → `checkWidget` → `runWidgetShell` in `widget_check.go`);
-  - `WidgetBridge.Run` (`widget_engine.go`) trusts the `id` the page passes, so one widget's page can run with another's approval;
-  - `WidgetBridge.Move`, `WidgetBridge.Open` (`widget_engine.go`) and `ToggleDesktop` (`sidebar.go`) act without an id/approval check;
+  - the `WidgetBridge` methods trust the `id` the page passes: `Run` (one widget's page can run with another's approval), `Hello`
+    (it can read another widget's state), `Dispatch`, `Refresh`, `Move`, `Open` (`widget_engine.go`) and `ToggleDesktop`
+    (`sidebar.go`) act for any widget without an id/approval check;
   - with `Config.TrustWidgetFolder` on, widgets run with the vault values.
 
   The PR that fixes these updates this section in the same PR: it removes the gaps and states the model it puts in place.

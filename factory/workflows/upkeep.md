@@ -19,7 +19,7 @@ pages that no longer holds. Run `npx --yes github:AgentlyLabs/openfactory#v1.17.
 - By: builder
 - Uses: check
 
-One small change each time, at the cause. Never skip, delete or loosen a test to get there. Prove that code is unused before it goes.
+One small change each time, at the cause. Never skip, delete or loosen a test to get there (the only exception: a CI skip that names its open issue, as in `factory/extensions/check.md`). Prove that code is unused before it goes.
 
 ## 3. Review
 - By: reviewer
