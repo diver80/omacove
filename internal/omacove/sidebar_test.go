@@ -127,7 +127,7 @@ export const render = ({ msg }) => msg || ""
 	if c.Err != nil {
 		t.Fatal(c.Err)
 	}
-	l, err := loadWidgetLogic("t", c.Code, nil)
+	l, err := loadWidgetLogic("t", c.Code, &fakeHost{})
 	if err != nil {
 		t.Fatal(err)
 	}

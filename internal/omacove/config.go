@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // ProviderType identifies the active LLM backend for generating and refining status panels.
@@ -305,4 +306,25 @@ func envVar(name string) string {
 		return v
 	}
 	return os.Getenv("OMAMAC_" + name)
+}
+
+// trustMu guards Config.TrustWidgetFolder: the settings switch writes it while the widget
+// loops read it on their own goroutines.
+var trustMu sync.RWMutex
+
+// trustsFolder reports whether changed widgets run without the user's OK (TrustWidgetFolder).
+func (c *Config) trustsFolder() bool {
+	if c == nil {
+		return false
+	}
+	trustMu.RLock()
+	defer trustMu.RUnlock()
+	return c.TrustWidgetFolder
+}
+
+// setTrustFolder sets TrustWidgetFolder; use it instead of writing the field while widgets run.
+func (c *Config) setTrustFolder(on bool) {
+	trustMu.Lock()
+	c.TrustWidgetFolder = on
+	trustMu.Unlock()
 }

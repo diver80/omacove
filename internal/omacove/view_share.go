@@ -219,7 +219,22 @@ func (a *App) saveExportFile() {
 
 // openImportData shows the import preview for a file's or the clipboard's content.
 func (a *App) openImportData(data []byte, source string) {
+	if a.desktop {
+		// reading the widgets' meta evaluates their top-level code (in OmaCove's engine,
+		// without commands, network or vault): foreign code, so not on the UI thread, where
+		// `while(true){}` would freeze the window
+		go func() {
+			b, err := ParseShareBundle(data)
+			a.updateUI(func() { a.showImportBundle(b, err, source) })
+		}()
+		return
+	}
 	b, err := ParseShareBundle(data)
+	a.showImportBundle(b, err, source)
+}
+
+// showImportBundle opens the import preview for b (on the UI thread).
+func (a *App) showImportBundle(b *ShareBundle, err error, source string) {
 	if err != nil {
 		a.toast(T("⚠️ Import aus ") + source + ": " + err.Error())
 		return
@@ -389,7 +404,8 @@ func (a *App) importPanels(b *ShareBundle) {
 			Step: len(src.PromptHistory) + 1, Prompt: T("Importiert aus ") + a.importSource,
 			Provider: "import", Timestamp: time.Now().Format("15:04:05"),
 		})
-		a.approved.allow(&p) // the import dialog showed its commands
+		// not allowed by importing: its code waits in the review box, shown in full with the
+		// vault variables it gets
 		_ = SavePanel(a.Config.PanelsDir, &p)
 		a.panels = append(a.panels, &p)
 		last = p.ID
@@ -400,7 +416,7 @@ func (a *App) importPanels(b *ShareBundle) {
 	}
 	a.showImport.Set(false)
 	a.importBundle = nil
-	a.toast(fmt.Sprintf(T("%d Widget(s) importiert – auf dem Dashboard; Desktop und Menüleiste schaltest du ein"), len(b.Panels)))
+	a.toast(fmt.Sprintf(T("%d Widget(s) importiert – sie laufen erst, wenn du ihren Code freigibst"), len(b.Panels)))
 }
 
 // uniquePanelID keeps id when it is free, else derives a free one.

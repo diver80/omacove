@@ -127,7 +127,7 @@ func (a *App) syncDesktopLayers() {
 			}
 			if l.key != key {
 				l.key = key
-				l.win.Page().LoadURL(fmt.Sprintf("%s://w/desktop/%d?v=%s", widgetScheme, n, key))
+				l.win.Page().LoadURL(a.desktopURL(n, key, ids))
 			}
 			continue
 		}
@@ -150,7 +150,7 @@ func (a *App) syncDesktopLayers() {
 			SkipTaskbar:       true,
 			HideWindowButtons: true,
 			Hidden:            true,
-			URL:               fmt.Sprintf("%s://w/desktop/%d?v=%s", widgetScheme, n, key),
+			URL:               a.desktopURL(n, key, ids),
 		})
 		w := l.win
 		w.SetInputRegion([]mygo.Rectangle{}) // nothing takes the mouse until the page tells where its widgets are

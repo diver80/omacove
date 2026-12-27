@@ -101,7 +101,7 @@ func compileWidget(dir, name, source string) *compiledWidget {
 		JSXFragment: "React.Fragment",
 		Charset:     api.CharsetUTF8,
 		LogLevel:    api.LogLevelSilent,
-		Plugins:     []api.Plugin{runtimeModules},
+		Plugins:     []api.Plugin{runtimeModules, importGuard(dir)},
 		Loader: map[string]api.Loader{
 			".js": api.LoaderJSX, ".jsx": api.LoaderJSX, ".ts": api.LoaderTS, ".tsx": api.LoaderTSX,
 			".json": api.LoaderJSON, ".css": api.LoaderText, ".txt": api.LoaderText, ".svg": api.LoaderText,
@@ -141,4 +141,81 @@ func formatBuildMessages(msgs []api.Message) string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// dataImportExts are the files a widget may import from its folder: data, never code.
+var dataImportExts = map[string]bool{".json": true, ".css": true, ".txt": true, ".svg": true}
+
+// importGuard keeps a widget's code in its own file, so that the approval of that file
+// (its fingerprint) covers everything that runs: besides OmaCove's runtime modules a widget
+// imports only data files (JSON, CSS, text, SVG) from its folder – no other script, nothing
+// from node_modules, nothing outside the folder or hidden (the vault's file, .omamac).
+func importGuard(dir string) api.Plugin {
+	root, _ := filepath.Abs(dir)
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	return api.Plugin{
+		Name: "omamac-import-guard",
+		Setup: func(b api.PluginBuild) {
+			b.OnResolve(api.OnResolveOptions{Filter: `.*`},
+				func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+					if _, ok := moduleGlobals[args.Path]; ok {
+						return api.OnResolveResult{}, nil // the runtime plugin answers
+					}
+					if !strings.HasPrefix(args.Path, "./") && !strings.HasPrefix(args.Path, "../") {
+						return api.OnResolveResult{}, fmt.Errorf("import %q: a widget imports only uebersicht, omacove, react/preact and data files next to it", args.Path)
+					}
+					abs := filepath.Clean(filepath.Join(args.ResolveDir, args.Path))
+					// esbuild reads what a link points to: the checks run on the real file, so
+					// that "./settings.json" → ~/.config/omacove/vault.json is refused
+					real, err := filepath.EvalSymlinks(abs)
+					if err != nil {
+						return api.OnResolveResult{}, fmt.Errorf("import %q: %v", args.Path, err)
+					}
+					if isSecretStoreFile(abs) || isSecretStoreFile(real) {
+						return api.OnResolveResult{}, fmt.Errorf("import %q: not OmaCove's vault or approvals", args.Path)
+					}
+					abs = real
+					rel, err := filepath.Rel(root, abs)
+					if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+						return api.OnResolveResult{}, fmt.Errorf("import %q: only files in the widget folder", args.Path)
+					}
+					for _, part := range strings.Split(rel, string(filepath.Separator)) {
+						if strings.HasPrefix(part, ".") {
+							return api.OnResolveResult{}, fmt.Errorf("import %q: no hidden files", args.Path)
+						}
+					}
+					if !dataImportExts[strings.ToLower(filepath.Ext(abs))] {
+						return api.OnResolveResult{}, fmt.Errorf("import %q: only data files (.json, .css, .txt, .svg) – the widget's code stays in its own file, so that allowing the file covers all of it", args.Path)
+					}
+					return api.OnResolveResult{Path: abs}, nil
+				})
+		},
+	}
+}
+
+// secretStoreNames are the files of OmaCove's vault and approvals: never part of a widget.
+var secretStoreNames = map[string]bool{
+	"vault.json": true, "approved-commands.json": true, "approved-vault.json": true, "config.json": true,
+}
+
+// isSecretStoreFile reports whether path is one of OmaCove's secret stores: by name, or a
+// file directly in OmaCove's config folder (vault, approvals, config).
+func isSecretStoreFile(path string) bool {
+	if secretStoreNames[strings.ToLower(filepath.Base(path))] {
+		return true
+	}
+	for _, dir := range []string{filepath.Dir(DefaultVaultPath()), filepath.Dir(DefaultConfigPath())} {
+		dirs := []string{dir}
+		if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
+			dirs = append(dirs, real)
+		}
+		for _, d := range dirs {
+			if filepath.Dir(path) == d {
+				return true
+			}
+		}
+	}
+	return false
 }

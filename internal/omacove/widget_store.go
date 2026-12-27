@@ -87,16 +87,10 @@ func humanizeID(id string) string {
 // applyStaticMeta reads a widget's meta (title, icon, …) without running its commands:
 // the list shows the right names before the engine runs.
 func applyStaticMeta(dir string, p *PanelSpec) {
-	c := compileWidget(dir, p.ID+WidgetExt, p.Source)
-	if c.Err != nil {
+	m, ok := widgetMetaOf(dir, p.ID, p.Source)
+	if !ok {
 		return
 	}
-	l, err := loadWidgetLogic(p.ID, c.Code, nil)
-	if err != nil {
-		return
-	}
-	defer l.close()
-	m := l.meta()
 	if !p.Renamed {
 		if m.Title != "" {
 			p.Title = m.Title
@@ -117,6 +111,43 @@ func applyStaticMeta(dir string, p *PanelSpec) {
 	if m.Height >= 120 {
 		p.Height = m.Height
 	}
+}
+
+var metaCache = struct {
+	sync.Mutex
+	m map[string]metaResult // by dir + id + source fingerprint
+}{m: map[string]metaResult{}}
+
+type metaResult struct {
+	m  widgetMeta
+	ok bool
+}
+
+// widgetMetaOf evaluates a widget's top-level code once per code (cached by its fingerprint)
+// for its meta: a widget whose top level hangs costs the guard's timeout once, not on every
+// look. Its vault grant is never taken from here (staticVault).
+func widgetMetaOf(dir, id, src string) (widgetMeta, bool) {
+	key := dir + "\x00" + id + "\x00" + sourceFingerprint(src)
+	metaCache.Lock()
+	if r, ok := metaCache.m[key]; ok {
+		metaCache.Unlock()
+		return r.m, r.ok
+	}
+	metaCache.Unlock()
+	var r metaResult
+	if c := compileWidget(dir, id+WidgetExt, src); c.Err == nil {
+		if l, err := loadWidgetLogic(id, c.Code, nil); err == nil {
+			r = metaResult{m: l.meta(), ok: true}
+			l.close()
+		}
+	}
+	metaCache.Lock()
+	if len(metaCache.m) > 300 {
+		metaCache.m = map[string]metaResult{}
+	}
+	metaCache.m[key] = r
+	metaCache.Unlock()
+	return r.m, r.ok
 }
 
 // migration remembers the commands of converted panels, so that what the user allowed

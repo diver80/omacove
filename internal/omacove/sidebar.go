@@ -470,7 +470,7 @@ func (a *App) openSidebarFlyout(id string, anchor mygo.Rectangle) {
 		if len(v) > 8 {
 			v = v[len(v)-8:]
 		}
-		opts.URL = widgetURL(p.ID, "flyout", v)
+		opts.URL = a.widgetURL(p.ID, "flyout", v)
 	} else {
 		rt := a.runtimes[p.ID]
 		opts.Width, opts.Height = p.Width, p.Height

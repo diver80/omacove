@@ -2,8 +2,10 @@ package omacove
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -356,7 +358,7 @@ func (a *App) htmlPreviewView(p *PanelSpec) *mygo.WebView {
 	}
 	a.dropPreviewWeb()
 	if p.Type == PanelTypeJSX {
-		wv, err := a.studioWin.NewWebView(mygo.WebViewOptions{Transparent: true, URL: widgetURL(p.ID, "preview", shortKey(key))})
+		wv, err := a.studioWin.NewWebView(mygo.WebViewOptions{Transparent: true, URL: a.widgetURL(p.ID, "preview", shortKey(key))})
 		if err != nil {
 			logf("app", "%s: no preview web view: %v", p.ID, err)
 			return nil
@@ -860,12 +862,17 @@ func (a *App) panelStatusLine(p *PanelSpec) (status, text string) {
 // say) until the user allows them. It is made anew with the app's state (a live
 // section of the detail column).
 func (a *App) renderReviewBox(p *PanelSpec) {
-	ui.Column().Key("review-"+p.ID).Style(s.Width(s.Fill), s.Padding(12, 14), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Warning), s.Background(s.Palette.Warning.Alpha(0.08)), s.Gap(8)).Children(func() {
-		ui.Text(T("Befehl prüfen")).Style(s.FontSize(13), s.FontWeight(s.Bold))
-		ui.Text(T("Dieses Panel kommt von außerhalb von OmaCove, z. B. von einem Coding-Agenten. Seine Befehle laufen erst, wenn du sie freigibst.")).
+	shownFP := commandFingerprint(p) // what the button allows: exactly the code shown here
+	shown := widgetVaultDecl(p)      // read from the text (cached), nothing of the widget runs
+	ui.Column().Key("review-"+p.ID+"-"+shortKey(shownFP)).Style(s.Width(s.Fill), s.Padding(12, 14), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Warning), s.Background(s.Palette.Warning.Alpha(0.08)), s.Gap(8)).Children(func() {
+		ui.Text(T("Code prüfen")).Style(s.FontSize(13), s.FontWeight(s.Bold))
+		ui.Text(T("Neuer oder geänderter Code – von der KI, einem Agenten, einem Editor oder einem Import. Nichts davon läuft, bevor du genau diesen Code freigibst: weder Befehl noch run() noch sein JavaScript (das Daten per fetch senden könnte).")).
 			Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
-		ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(150)).Children(func() {
+		ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(260)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Background), s.Gap(6)).Children(func() {
+				if p.Type == PanelTypeJSX {
+					ui.Text(p.Source).Style(s.Font("monospace"), s.FontSize(11), s.Width(s.Fill)).Selectable()
+				}
 				if cmd := strings.TrimSpace(p.Command); cmd != "" {
 					ui.Text(cmd).Style(s.Font("monospace"), s.FontSize(11), s.Width(s.Fill)).Selectable()
 				}
@@ -876,8 +883,9 @@ func (a *App) renderReviewBox(p *PanelSpec) {
 				}
 			})
 		})
-		if vars := panelVariables(p); len(vars) > 0 {
-			ui.Text(T("Nutzt: ")+"$"+strings.Join(vars, ", $")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+		ui.Text(vaultDeclText(shown)).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.Width(s.Fill))
+		if hosts := codeHosts(p); len(hosts) > 0 {
+			ui.Text(T("Adressen im Code: ")+strings.Join(hosts, ", ")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Spacer()
@@ -886,11 +894,49 @@ func (a *App) renderReviewBox(p *PanelSpec) {
 					a.askDeletePanel(p)
 				})
 			}
-			ui.PrimaryButton(T("Freigeben")).Key("review-allow-" + p.ID).Tooltip(T("Der Befehl läuft ab jetzt bei jeder Aktualisierung")).OnClick(a.do(func() {
-				a.allowPanel(p)
+			ui.PrimaryButton(T("Freigeben")).Key("review-allow-" + p.ID).Tooltip(T("Genau dieser Code läuft ab jetzt, mit den genannten Tresor-Variablen")).OnClick(a.do(func() {
+				a.allowPanelShown(p, shownFP, shown)
 			}))
 		})
 	})
+}
+
+// vaultDeclText says what the review box allows from the vault.
+func vaultDeclText(d vaultDecl) string {
+	if d.Dynamic {
+		return T("Bekommt keine Tresor-Variablen: meta.vault ist keine feste Liste (z. B. vault: [\"JIRA_TOKEN\"]) – berechnete Werte gelten nicht")
+	}
+	return vaultGrantText(d.Vars, d.Declared)
+}
+
+// vaultGrantText says which vault variables a widget gets.
+func vaultGrantText(vars []string, declared bool) string {
+	if len(vars) == 0 {
+		return T("Bekommt keine Tresor-Variablen (braucht es welche, nennt meta.vault sie)")
+	}
+	text := T("Bekommt aus dem Tresor: ") + "$" + strings.Join(vars, ", $")
+	if !declared {
+		text += T(" (aus dem Code ermittelt – meta.vault fehlt)")
+	}
+	return text
+}
+
+// codeHosts lists the web addresses p's code names: shown before it is allowed.
+func codeHosts(p *PanelSpec) []string {
+	text := p.Source + "\n" + p.Command + "\n" + p.HTML
+	for _, act := range p.Actions {
+		text += "\n" + act.Command + "\n" + act.URL
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, raw := range urlRe.FindAllString(text, -1) {
+		if u, err := url.Parse(raw); err == nil && u.Host != "" && !seen[u.Host] {
+			seen[u.Host] = true
+			out = append(out, u.Host)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // renderPanelRuns lists the last runs of a panel's script, as the log has them.
@@ -954,7 +1000,8 @@ func (a *App) restorePromptSnapshot(p *PanelSpec, step PromptStep) {
 	if p.Type == PanelTypeJSX {
 		applyStaticMeta(a.Config.PanelsDir, p)
 	}
-	a.approved.allow(p)
+	// the restored code is a change like any other: it runs after the user's OK (an earlier
+	// step may be the AI's, never allowed)
 	_ = SavePanel(a.Config.PanelsDir, p)
 	if rt, ok := a.runtimes[p.ID]; ok && rt.flyout != nil && !rt.flyout.IsDestroyed() {
 		rt.flyout.Destroy()
@@ -1023,9 +1070,23 @@ func (a *App) applyEditCommand(p *PanelSpec) {
 	p.RefreshSeconds = sec
 	p.Command = strings.TrimSpace(a.editCmdText.Peek())
 	p.NotifyOnStatusChange = a.editCmdNotify.Peek()
-	a.approved.allow(p)
+	// the dialog shows the command only: what it doesn't show (action commands) is not
+	// allowed by saving it
+	if !hasActionCommands(p) {
+		a.approved.allow(p)
+	}
 	_ = SavePanel(a.Config.PanelsDir, p)
 	a.showEditCmd.Set(false)
 	a.syncAllPanelRuntimes()
 	a.refreshPanelAsync(p, fmt.Sprintf(T("„%s“ gespeichert"), p.Title))
+}
+
+// hasActionCommands reports whether one of p's actions runs a command.
+func hasActionCommands(p *PanelSpec) bool {
+	for _, act := range p.Actions {
+		if strings.TrimSpace(act.Command) != "" {
+			return true
+		}
+	}
+	return false
 }

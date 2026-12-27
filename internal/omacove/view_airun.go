@@ -656,6 +656,21 @@ func (a *App) renderAIResultPanel(key string, p aiResultPanel) {
 				})
 			}
 		}
+		a.live(func() {
+			q := a.findPanel(p.id)
+			if q == nil || !a.isHeld(q) {
+				return
+			}
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(T("Läuft erst nach deiner Freigabe – prüfe den Code im Hauptfenster.")).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0))
+				ui.PrimaryButton(T("Code prüfen")).Key(key + "-review").OnClick(func() {
+					a.showAIRun.Set(false)
+					a.selectPanel(q.ID)
+					a.setTab(TabOverview)
+					a.showStudio()
+				})
+			})
+		})
 	})
 }
 

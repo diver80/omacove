@@ -215,11 +215,9 @@ func antigravityArgs(model, prompt string) []string {
 	return append(args, "-p", prompt)
 }
 
-// credentials returns what panel commands get as environment variables – the
-// vault's entries and the Jira instances' credentials – and the catalog of their
-// names for the AI prompt. Vault entries win over Jira ones of the same name.
-func (e *AIEngine) credentials() (catalog string, env []string) {
-	return credentialCatalogText(e.Vault, e.Jira), panelEnv(e.Vault, e.Jira)
+// credentialCatalog is the catalog of the variables' names (never values) for the AI prompt.
+func (e *AIEngine) credentialCatalog() string {
+	return credentialCatalogText(e.Vault, e.Jira)
 }
 
 // PanelEnv is the environment panel commands get: Jira instances, then the vault.
@@ -516,7 +514,7 @@ func (e *AIEngine) callAnthropicAPI(ctx context.Context, apiKey, model, prompt s
 // GenerateWidget is Prompt 1: the AI writes one JSX widget for the request. OmaCove checks
 // it (compile, one run, one render) and gives the AI one round to fix what failed.
 func (e *AIEngine) GenerateWidget(ctx context.Context, userPrompt string, images ...AIImage) (*PanelSpec, *widgetCheck, string, error) {
-	catalog, env := e.credentials()
+	catalog := e.credentialCatalog()
 	exampleName := "system"
 	platformNote := "Use only commands that exist on a standard macOS (curl, awk, sed, python3, osascript, …) unless the request names a tool."
 	if isMobile() {
@@ -534,7 +532,7 @@ REQUEST: %q
 %s
 `+"```"+`
 
-## Variables (OmaCove sets them for the command; use $NAME, never a value)
+## Variables (OmaCove sets them for the command; use $NAME, never a value, and list every one the widget uses in meta.vault, e.g. meta = { …, vault: ["NAME"] } – it gets no other)
 
 %s
 
@@ -542,7 +540,7 @@ Answer with the complete widget file in ONE `+"```jsx"+` block and nothing else.
 with a comment line "// Title: what it shows". Export meta with title and icon, a menubar
 text and a status. %s`, userPrompt, widgetGuide(), TemplateSource(exampleName), catalog, platformNote)
 	prompt += timeZoneNote + languageNote() + imagePromptNote(len(images))
-	src, chk, label, err := e.writeWidget(ctx, prompt, images, env)
+	src, chk, label, err := e.writeWidget(ctx, prompt, images)
 	if err != nil {
 		return nil, chk, label, err
 	}
@@ -565,7 +563,7 @@ func (e *AIEngine) RefineWidget(ctx context.Context, existing *PanelSpec, refine
 	if existing.Type != PanelTypeJSX {
 		return nil, nil, "", errors.New(T("nur Widgets lassen sich mit der KI ändern"))
 	}
-	catalog, env := e.credentials()
+	catalog := e.credentialCatalog()
 	prompt := fmt.Sprintf(`You change an OmaCove desktop widget. This is its file, %s.jsx:
 
 `+"```jsx"+`
@@ -575,7 +573,7 @@ func (e *AIEngine) RefineWidget(ctx context.Context, existing *PanelSpec, refine
 CHANGE: %q
 
 %s
-## Variables (OmaCove sets them for the command; use $NAME, never a value)
+## Variables (OmaCove sets them for the command; use $NAME, never a value, and list every one the widget uses in meta.vault, e.g. meta = { …, vault: ["NAME"] } – it gets no other)
 
 %s
 
@@ -585,7 +583,7 @@ change doesn't touch as it is.`, existing.ID, existing.Source, refinePrompt, wid
 		prompt += "\n\nThis widget runs on a mobile device (Android/iOS): do NOT use shell commands or run(); use fetch(url) inside command = (dispatch) => ... or timers in init(dispatch)."
 	}
 	prompt += timeZoneNote + languageNote() + imagePromptNote(len(images))
-	src, chk, label, err := e.writeWidget(ctx, prompt, images, env)
+	src, chk, label, err := e.writeWidget(ctx, prompt, images)
 	if err != nil {
 		return nil, chk, label, err
 	}
@@ -638,7 +636,7 @@ const widgetRepairRounds = 2
 // writeWidget asks the AI for a widget file and checks it; a failed check goes back to
 // the AI with the error. A widget that loads but whose command fails is kept (the
 // network or a tool may be missing here): the check says so.
-func (e *AIEngine) writeWidget(ctx context.Context, prompt string, images []AIImage, env []string) (string, *widgetCheck, string, error) {
+func (e *AIEngine) writeWidget(ctx context.Context, prompt string, images []AIImage) (string, *widgetCheck, string, error) {
 	raw, label, err := e.CompleteRequest(ctx, prompt, images)
 	if err != nil {
 		return "", nil, label, e.unreachableErr(label, err)
@@ -653,7 +651,9 @@ func (e *AIEngine) writeWidget(ctx context.Context, prompt string, images []AIIm
 			chk = &widgetCheck{Err: errors.New("the answer holds no ```jsx block")}
 		} else {
 			progressStep(ctx, "%s", T("Prüfe das Widget (kompilieren, Befehl, Darstellung) …"))
-			chk = checkWidget(ctx, dir, "new-widget", src, env)
+			// dry: the AI's code runs nothing (no command, no run(), no fetch, no vault)
+			// before the user has seen and allowed it
+			chk = dryCheckWidget(ctx, dir, "new-widget", src)
 		}
 		if chk.OK() || round >= widgetRepairRounds || ctx.Err() != nil {
 			break

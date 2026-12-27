@@ -41,6 +41,25 @@ type logicHost interface {
 	refreshWidget(id string)
 }
 
+// offlineHost is a logicHost that allows no network: fetch() is refused. Code that is not
+// allowed yet (the AI's check of a widget it wrote) runs with such a host; without any
+// host (reading a widget's meta) there is no network either.
+type offlineHost interface {
+	logicHost
+	offline() bool
+}
+
+// fetchAllowed reports whether the widget's code may use the network.
+func (l *widgetLogic) fetchAllowed() bool {
+	if l.host == nil {
+		return false
+	}
+	if oh, ok := l.host.(offlineHost); ok && oh.offline() {
+		return false
+	}
+	return true
+}
+
 // widgetMeta is OmaCove's optional `export const meta = {…}` of a widget.
 type widgetMeta struct {
 	Title    string `json:"title"`
@@ -49,6 +68,11 @@ type widgetMeta struct {
 	Size     string `json:"size"` // dashboard tile: small, medium, tall, wide
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
+	// Vault names the vault variables the widget's command and run() calls need. Only these
+	// (read from the source text by staticVault, never from this evaluated value)
+	// reach it, once the user allowed its code. nil: not declared (the names its code uses
+	// are worked out when it is allowed).
+	Vault []string `json:"vault"`
 }
 
 const logicCallTimeout = 3 * time.Second
@@ -257,6 +281,10 @@ const maxWidgetFetchBytes = 4 << 20
 // can call HTTP/HTTPS APIs without spawning curl (works on macOS, Linux, Windows and Android).
 func (l *widgetLogic) fetchAsync(call goja.FunctionCall) goja.Value {
 	p, resolve, reject := l.vm.NewPromise()
+	if !l.fetchAllowed() {
+		_ = reject(l.vm.NewTypeError("fetch is not available before the widget is allowed in OmaCove"))
+		return l.vm.ToValue(p)
+	}
 	rawURL := strings.TrimSpace(call.Argument(0).String())
 	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
 		_ = reject(l.vm.NewTypeError("fetch only supports http:// and https:// URLs"))
