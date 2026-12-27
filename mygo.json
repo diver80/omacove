@@ -1,24 +1,24 @@
 {
-  "name": "OmaMac",
-  "slug": "omamac",
-  "identifier": "de.diver80.omamac",
-  "version": "1.16.1",
+  "name": "OmaCove",
+  "slug": "omacove",
+  "identifier": "de.diver80.omacove",
+  "version": "2.0.0",
   "copyright": "© 2026 Frank Hess",
-  "main": "./cmd/omamac",
+  "main": "./cmd/omacove",
   "out": "build.noindex",
   "fileAssociations": [
     {
       "ext": [
-        "omamac"
+        "omacove"
       ],
-      "name": "OmaMac-Panels",
-      "mimeType": "application/x-omamac-panels",
+      "name": "OmaCove-Panels",
+      "mimeType": "application/x-omacove-panels",
       "role": "Viewer"
     }
   ],
   "updates": {
     "publicKey": "e4nKXYntWG3/knE9y+kgvFyXU6Ei8oZJJkm2Nh0brDo=",
-    "github": "diver80/omamac"
+    "github": "diver80/omacove"
   },
   "macos": {
     "minimumSystemVersion": "13.0",
@@ -34,6 +34,15 @@
     "depends": [
       "libayatana-appindicator3-1"
     ],
-    "command": "omamac"
+    "command": "omacove"
+  },
+  "android": {
+    "minSdk": 26,
+    "versionCode": 20003,
+    "splash": "#f6f7f9",
+    "splashDark": "#111318",
+    "abis": [
+      "arm64"
+    ]
   }
 }
