@@ -38,6 +38,7 @@ func TestMain(m *testing.M) {
 		return nil, errors.New("no agy in tests")
 	}
 	antigravityInstalled = func() bool { return false } // the same sizes on every machine
+	pageGone = testPageGone                             // test pages have no window
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)
