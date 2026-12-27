@@ -844,7 +844,7 @@ func (a *App) serveWidgets(w http.ResponseWriter, r *http.Request) {
 		}
 		var js string
 		mygo.RunOnMain(func() { js = a.widgetBundleScript(id) })
-		if strings.Contains(js, "window.__omamac.register(") {
+		if strings.Contains(js, widgetRegisterCall) {
 			a.eng.noteBundle(pg, id) // its code now runs in that page
 		}
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
@@ -928,6 +928,10 @@ func openWidgetFile(dir, rel string) (*os.File, error) {
 	return f, nil
 }
 
+// widgetRegisterCall is how a bundle hands its code to the page runtime (widgetrt/runtime.js);
+// the bundle route binds a page to a widget only when the script it serves makes this call.
+const widgetRegisterCall = "window.__omacove.register("
+
 // widgetBundleScript registers a widget's compiled code with the page's runtime.
 func (a *App) widgetBundleScript(id string) string {
 	idJSON, _ := json.Marshal(id)
@@ -938,14 +942,14 @@ func (a *App) widgetBundleScript(id string) string {
 	if !a.widgetAllowed(id, sourceFingerprint(p.Source)) {
 		// its code waits for the user's OK: the page gets none of it (its render could fetch())
 		msg, _ := json.Marshal(T("Wartet auf deine Freigabe in OmaCove"))
-		return fmt.Sprintf("window.__omamac.failed(%s, %s);", idJSON, msg)
+		return fmt.Sprintf("window.__omacove.failed(%s, %s);", idJSON, msg)
 	}
 	c := compileWidget(a.Config.PanelsDir, id+WidgetExt, p.Source)
 	if c.Err != nil {
 		msg, _ := json.Marshal(c.Err.Error())
 		return fmt.Sprintf("window.__omacove.failed(%s, %s);", idJSON, msg)
 	}
-	return fmt.Sprintf("window.__omacove.register(%s, function () {\n%s\nreturn %s;\n});\n", idJSON, c.Code, widgetGlobalName)
+	return fmt.Sprintf(widgetRegisterCall+"%s, function () {\n%s\nreturn %s;\n});\n", idJSON, c.Code, widgetGlobalName)
 }
 
 // widgetDocument is the page of the widgets ids in mode (desktop: all of one display).
