@@ -35,7 +35,7 @@ func TestGermanPageIsCurrent(t *testing.T) {
 			t.Errorf("%s is missing from the German page", key)
 		}
 	}
-	for _, s := range []string{`<html lang="de"`, `href="https://diver80.github.io/omacove/de/"`, `src="../omacove-screenshots/de/16-dashboard.png"`, `href="../icon.png"`, `href="../examples/sys-pulse.jsx"`, `aria-label="Dunkles Farbschema" title="Dunkles Farbschema"`} {
+	for _, s := range []string{`<html lang="de"`, `href="https://frankhess.de/omacove/de/"`, `src="../omacove-screenshots/de/16-dashboard.png"`, `href="../icon.png"`, `href="../examples/sys-pulse.jsx"`, `aria-label="Dunkles Farbschema" title="Dunkles Farbschema"`} {
 		if !strings.Contains(want, s) {
 			t.Errorf("the German page lacks %s", s)
 		}
